@@ -335,6 +335,27 @@ def _validate():
                     "with the user-defined load-area height h_622. "
                     "Calculating 6.2.2 on the section-height default is "
                     "refused.")
+    # 6.3 buckling/slenderness needs real buckling lengths: zero
+    # lengths silently yield k_crit = 1 / k_c = 1 - the only
+    # result-changing default that is UNCONSERVATIVE. Refuse when
+    # any loadcase dispatches into 6.3 territory (any moment, or
+    # compressive axial force) without the buckling block.
+    def _needs_buckling(v):
+        # v = (alpha_deg, F_xd, M_yd, M_zd, V_yd, V_zd, M_td)
+        # F_xd <= 0, not < 0: with F_xd = 0 the runner's dispatch
+        # routes through EC5_63 (combined checks) as well - confirmed
+        # empirically 2026-11-26, pure-shear loadcase died at
+        # "EC5_63, division by zero" with lengths 0. Pure tension
+        # (F_xd > 0, no moments) bypasses EC5_63 and needs no block.
+        return v[1] <= 0.0 or v[2] != 0.0 or v[3] != 0.0
+    if not BK and cases and any(_needs_buckling(v) for _, v in cases):
+        msgs.append("buckling: MISSING - a loadcase has bending or "
+                    "compressive axial force which triggers the 6.3 "
+                    "checks. Without buckling lengths the library "
+                    "computes k_crit = 1 / k_c = 1 (no lateral-"
+                    "torsional buckling, no slenderness reduction) - "
+                    "an unconservative default. Connect "
+                    "NODEMaple_BeamBuckling (l_ky, l_kz, l_efy, l_efz).")
     # 6.5.2: notched beams need the notch geometry - the library's own
     # check (h_ef > 0, l_incl >= 0) must not surface as a headless
     # popup. Refuse here so the error names the component and the

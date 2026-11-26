@@ -28,18 +28,20 @@ EC5_63 := proc()
 	local ky, kz, k_cy, k_cz, beta_c, lambda_y, lambda_z, lambda_rely, lambda_relz;
 	local sigma_mcrity, sigma_mcritz, lambda_relmy, lambda_relmz, k_crity, k_critz, sigma_myd, sigma_mzd, sigma_c0d;
 	local eta, usedcode, usedcodeDescription, max_index, max_eta;
-	local i_y, i_z, W_y, W_z, A, I_z, I_y, I_t, loadcase;
+	local i_y, i_z, W_y, W_z, A, I_z, I_y, I_t, loadcase, warnings, structure;
 
+	warnings := WhateverYouNeed["warnings"];
+	structure := WhateverYouNeed["calculations"]["structure"];
 	eta := WhateverYouNeed["results"]["eta"];
 	usedcode := WhateverYouNeed["results"]["usedcode"];
 	usedcodeDescription := WhateverYouNeed["results"]["usedcodeDescription"];			
 	max_index := 0;
 
 	# define local variables
-	l_ky := WhateverYouNeed["calculations"]["structure"]["buckling"]["l_ky"];
-	l_kz := WhateverYouNeed["calculations"]["structure"]["buckling"]["l_kz"];
-	l_efy := WhateverYouNeed["calculations"]["structure"]["buckling"]["l_efy"];
-	l_efz := WhateverYouNeed["calculations"]["structure"]["buckling"]["l_efz"];
+	l_ky := structure["buckling"]["l_ky"];
+	l_kz := structure["buckling"]["l_kz"];
+	l_efy := structure["buckling"]["l_efy"];
+	l_efz := structure["buckling"]["l_efz"];
 
 	timbertype := WhateverYouNeed["materialdata"]["timbertype"];
 	E_m0k := WhateverYouNeed["materialdata"]["E_m0k"];
@@ -64,6 +66,24 @@ EC5_63 := proc()
 	I_y := WhateverYouNeed["sectiondata"]["I_y"];
 	I_t := WhateverYouNeed["sectiondata"]["I_t"];
 	A := WhateverYouNeed["sectiondata"]["A"];
+
+	# GUARD: lateral-torsional buckling lengths must exist and be
+	# nonzero - (6.32) divides by l_efy and l_efz. Mirrors the
+	# worksheet's GUI-read guard ("invalid with l_efy = 0", level 5),
+	# which headless callers never execute. Aborts via error() rather
+	# than a sentinel return: Main_EC5_6 has no MASTERALARM gate, so
+	# a -1 eta would silently poison etamax; the caller's try/catch
+	# reports a raised error cleanly (ERR| line headless).
+	# NOTE: l_ky / l_kz = 0 is intentionally NOT guarded - lambda_rel
+	# = 0 < 0.3 takes the legitimate 6.3.2(2) "no buckling check"
+	# branch. Self-sufficiency, part 6.
+	if assigned(structure["buckling"]["l_efy"]) = false
+	   or assigned(structure["buckling"]["l_efz"]) = false
+	   or evalb(l_efy = 0) or evalb(l_efz = 0) then
+		NODEFunctions:-Alert("6.3.3: invalid lateral-torsional buckling lengths (l_efy / l_efz undefined or 0)",
+		                     warnings, 5);
+		error "EC5_63: invalid buckling lengths (l_efy/l_efz undefined or 0)"
+	end if;
 
 	# start  calculation
 	# 6.3.2(1) buckling
@@ -190,9 +210,11 @@ calculate_k_64 := proc()
 	local timbertype, f_md, f_c90d, f_t90d, f_vd;
 	local ConstructionType, r_in, t_lam, l_curve, alpha_ap;
 	local k_dis, k_l, k_m_alpha, k_p, k_r, k_vol, tapered_N;
-	local k_64;
+	local k_64, warnings, structure;
 
 	# define local variables
+	warnings := WhateverYouNeed["warnings"];
+	structure := WhateverYouNeed["calculations"]["structure"];
 	b := WhateverYouNeed["sectiondata"]["b"];
 	h := WhateverYouNeed["sectiondata"]["h"];
 	A := WhateverYouNeed["sectiondata"]["A"];
@@ -203,12 +225,12 @@ calculate_k_64 := proc()
 	f_t90d := WhateverYouNeed["materialdata"]["f_t90d"];
 	f_vd := WhateverYouNeed["materialdata"]["f_vd"];
 
-	ConstructionType := WhateverYouNeed["calculations"]["structure"]["code_64"]["ConstructionType"];
-	alpha_ap := WhateverYouNeed["calculations"]["structure"]["code_64"]["alpha_ap"];
-	r_in := WhateverYouNeed["calculations"]["structure"]["code_64"]["r_in"];
-	t_lam := WhateverYouNeed["calculations"]["structure"]["code_64"]["t_lam"];
-	l_curve := WhateverYouNeed["calculations"]["structure"]["code_64"]["l_curve"];
-	tapered_N := WhateverYouNeed["calculations"]["structure"]["code_64"]["tapered_N"];
+	ConstructionType := structure["code_64"]["ConstructionType"];
+	alpha_ap := structure["code_64"]["alpha_ap"];
+	r_in := structure["code_64"]["r_in"];
+	t_lam := structure["code_64"]["t_lam"];
+	l_curve := structure["code_64"]["l_curve"];
+	tapered_N := structure["code_64"]["tapered_N"];
 
 	# start calculations
 	# k_m_alpha
@@ -234,7 +256,7 @@ calculate_k_64 := proc()
 	# 6.4.3 Double tapered beam, Curved beam og Pitched cambered beam
 	else		
 		if timbertype <> "Glued laminated timber" then
-			Alert("6.4.3(1): This clause applies only to glued laminated timber and LVL.", WhateverYouNeed["warnings"], 2)
+			Alert("6.4.3(1): This clause applies only to glued laminated timber and LVL.", warnings, 2)
 		end if;
 
 		# k_l

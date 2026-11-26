@@ -19,7 +19,7 @@ NODEFunctions := module()
 	option package;
 	uses Units[Simple], DocumentTools;
 	
-	export Alert, CalculateAllLoadcases, ComponentExists, ConvertUnitfree, disableTextAreaEtaMax, ExcelFileInOut, HighlightResults, isNumericVariable, isNumericValue,
+	export Alert, CalculateAllLoadcases, ComponentExists, ConvertUnitfree, disableTextAreaEtaMax, ExcelFileInOut, HighlightResults, IsHeadless, isNumericVariable, isNumericValue,
 			LibInitCommon, MASTERALARM, Materials, MaterialChanged, maxIndexTable, ModifyComboVariables, ModifyLoadcases, PrintAlert, ProcessLoadcasesFromFile, ReadComponentsCommon,
 			ReadComponentsCommon_TimberGUI, ResetComponent, ResetWarnings, Restoresettings, round2, SectionChanged, SetComboBoxValues, Storesettings, SetVisibilityTextAreaLoads,
 			SortStructuralnames, StoredsettingsToComponents, SyncSliderWithTextArea, WriteLoadsToDocument, Segment2Arrow, Write_eta, Write_eta2, WriteValueToComponent;
@@ -51,6 +51,16 @@ NODEFunctions := module()
 			opts := "ERROR"
 		elif level = 5 then
 			opts := "CRITICAL ERROR"
+		end if;
+
+		# HEADLESS MODE: never render a dialog. Maplets popups DO render
+		# from cmaple on this setup (A_622 incident, 2026-11-25) - every
+		# popup is a live hang risk for pipe-connected runs. Level 1 is
+		# popup-only (no recording), so nothing is lost by returning
+		# early; levels > 1 and < 0 fall through to the recording block
+		# below so MASTERALARM/warnings propagation stays intact.
+		if NODEFunctions:-IsHeadless() and level > 0 then
+			return
 		end if;
 
 		warnings_ := convert(WhateverYouNeed["warnings"], set);
@@ -706,17 +716,7 @@ NODEFunctions := module()
 	HighlightResults := proc(var, action::string)
 		global WhateverYouNeed;
 		description "Highlite detailed results";
-		local dummy, i, fillcolor, sg;
-
-		# headless flag: true when a session has declared suppress_gui
-		# (Grasshopper/script runs). Missing component is then the normal
-		# condition, not an error. Safe against uninitialized globals.
-		sg := false;
-		if type(WhateverYouNeed, 'table') then
-			if assigned(WhateverYouNeed["calculations"]["suppress_gui"]) then
-				sg := eval(WhateverYouNeed["calculations"]["suppress_gui"]) = true;
-			end if;
-		end if;
+		local dummy, i, fillcolor;
 
 		if action = "highlight" then 
 			fillcolor := "Gold"
@@ -735,9 +735,7 @@ NODEFunctions := module()
 						elif ComponentExists(cat("MathContainer_", i)) then
 							SetProperty(cat("MathContainer_", i), 'fillcolor', fillcolor);			
 						else
-					        if sg = false then
-            					Alert(cat("Component not found for ", i), table(), 1)
-        					end if;								
+           					Alert(cat("Component not found for ", i), table(), 1)
 						end if;		
 					end do;	
 				else
@@ -753,9 +751,7 @@ NODEFunctions := module()
 				elif ComponentExists(cat("MathContainer_", i)) then
 					SetProperty(cat("MathContainer_", i), 'fillcolor', fillcolor);			
 				else
-					if sg = false then
-						Alert(cat("Component not found for ", i), table(), 1)
-					end if;								
+					Alert(cat("Component not found for ", i), table(), 1)
 				end if;		
 			end do;
 
@@ -763,6 +759,23 @@ NODEFunctions := module()
 			Alert(cat("Variable ", var, ", type ", whattype(var), " not defined"), table(), 1)				
 		end if;
 
+	end proc:
+
+
+	# true when the session runs without GUI (suppress_gui set by the
+	# caller - Grasshopper bridge, scripts). Tolerates uninitialized
+	# globals; evalb prevents "cannot determine true or false" when the
+	# stored value is anything but the boolean true.
+	IsHeadless := proc()
+		description "true when the session has no GUI";
+		global WhateverYouNeed;
+		if type(WhateverYouNeed, 'table')
+		and type(WhateverYouNeed["calculations"], 'table')
+		and assigned(WhateverYouNeed["calculations"]["suppress_gui"])
+		and evalb(WhateverYouNeed["calculations"]["suppress_gui"] = true) then
+			return true;
+		end if;
+		return false;
 	end proc:
 
 
@@ -1832,17 +1845,7 @@ NODEFunctions := module()
 	ResetComponent := proc(var::set)
 		global WhateverYouNeed;
 		description "Delete results in combobox";
-		local i, sg;
-
-		# headless flag: true when a session has declared suppress_gui
-		# (Grasshopper/script runs). Missing component is then the normal
-		# condition, not an error. Safe against uninitialized globals.
-		sg := false;
-		if type(WhateverYouNeed, 'table') then
-			if assigned(WhateverYouNeed["calculations"]["suppress_gui"]) then
-				sg := eval(WhateverYouNeed["calculations"]["suppress_gui"]) = true;
-			end if;
-		end if;
+		local i;
 
 		for i in var do
 		
@@ -1853,9 +1856,7 @@ NODEFunctions := module()
 			elif ComponentExists(cat("CheckBox_", i)) then
 				# no action
 			else
-				if sg = false then
-            		Alert(cat("Component not found for ", i), table(), 1)
-        		end if;					
+           		Alert(cat("Component not found for ", i), table(), 1)
 			end if;
 		end do;
 	end proc:
