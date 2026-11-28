@@ -17,15 +17,25 @@ Consumes one JSON per worksheet input block (see
   project           <- NODEMaple_ProjectParameters   (MANDATORY)
   material          <- NODEMaple_BeamMaterial         (MANDATORY)
   loadcases         <- NODEMaple_LoadDefinition xN    (MANDATORY)
-  buckling          <- NODEMaple_BeamBuckling        (OPTIONAL)
-  support_check     <- NODEMaple_SupportCheck         (OPTIONAL, 6.1.5)
-  angle_compression <- NODEMaple_AngleCompression     (OPTIONAL, 6.2.2)
-  tapered_curved    <- NODEMaple_TaperedCurved        (OPTIONAL, 6.4)
-  end_notch         <- NODEMaple_EndNotch             (OPTIONAL, 6.5.2)
+  buckling          <- NODEMaple_BeamBuckling        (OPTIONAL*)
+  support_check     <- NODEMaple_SupportCheck         (OPTIONAL*)
+  h_load_area       : [mm] number, direct input       (OPTIONAL*, 6.2.2;
+                      replaces the former
+                      NODEMaple_AngleCompression JSON component)
+  tapered_curved    <- NODEMaple_TaperedCurved        (OPTIONAL)
+  end_notch         <- NODEMaple_EndNotch             (OPTIONAL)
+
+  * Optional in general, but REFUSED at run time when a loadcase
+    actually triggers the corresponding check (6.1.5, 6.2.2, 6.3):
+    no block/value, no calculation on default values.  A post-run
+    tripwire re-verifies this against the returned results and
+    raises if a check ran although its input was unconnected
+    (dispatch-mirror drift guard).
 
 Unconnected OPTIONAL blocks fall back to the defaults below; the
 debug output lists "structure block defaults in use" so a result
-computed on defaults is always identifiable.
+computed on defaults is always identifiable.  The defaults exist
+ONLY for loadcases that do not trigger the respective check.
 
 FLATTEN all Item-access group inputs so this component runs ONCE.
 
@@ -36,10 +46,10 @@ Outputs per loadcase (branch i = loadcase i, order = input order):
   etamax_tree  : max eta of that loadcase
   code_tree    : governing check "<code> <description>" of that case
 
-Defaults for optional blocks (matching the worksheet examples):
+Defaults for optional blocks (matching the Limtreboka examples):
   buckling:          all lengths 0 m (-> dispatch may flag warnings)
   support_check:     type b, a=0, l=225 mm, l1=7500 mm
-  angle_compression: h = section height
+  h_load_area:       0 -> section height is used
   tapered_curved:    prismatic ("-"), all values 0
   end_notch:         not notched, h_ef=80, l_incl=100 mm, x=0
 
@@ -48,10 +58,15 @@ Input:
   material          : JSON from NODEMaple_BeamMaterial (mandatory)
   loadcases         : JSON strings from NODEMaple_LoadDefinition
                       xN (mandatory; flattened list)
-  buckling          : JSON from NODEMaple_BeamBuckling (optional)
-  support_check     : JSON from NODEMaple_SupportCheck (optional, 6.1.5)
-  angle_compression : JSON from NODEMaple_AngleCompression
-                      (optional, 6.2.2)
+  buckling          : JSON from NODEMaple_BeamBuckling (optional,
+                      refused when a loadcase needs buckling lengths)
+  support_check     : JSON from NODEMaple_SupportCheck (optional,
+                      refused when a loadcase computes 6.1.5)
+  h_load_area       : [mm] load-area height h_alpha (= h / cos(alpha))
+                      for 6.2.2, plain number (optional; refused when
+                      a loadcase computes 6.2.2; 0/unconnected ->
+                      section height, only valid for non-triggering
+                      loadcases)
   tapered_curved    : JSON from NODEMaple_TaperedCurved (optional, 6.4)
   end_notch         : JSON from NODEMaple_EndNotch (optional, 6.5.2)
   xml_path          : target .xml file for the NODEMaple export
@@ -252,9 +267,10 @@ def _sc(k, d):
         return d
 sc_type = str(SC.get("type", "b")).strip() or "b"
 
-AC = _parse_json(angle_compression, "angle_compression")
+# 6.2.2 load-area height: direct scalar input (formerly the
+# NODEMaple_AngleCompression JSON component, which was pure plumbing)
 try:
-    ac_h = float(AC.get("h", 0.0))
+    ac_h = float(h_load_area) if h_load_area is not None else 0.0
 except (TypeError, ValueError):
     ac_h = 0.0
 
@@ -279,7 +295,7 @@ def _en(k, d):
 # block sources for the DBG|block| echoes
 src_buckling = "buckling" if BK else "default"
 src_615 = "support_check" if SC else "default"
-src_622 = "angle_compression" if AC else "default_section_h"
+src_622 = "h_load_area" if ac_h > 0 else "default_section_h"
 src_64 = "tapered_curved" if TC else "default_prismatic"
 src_652 = "end_notch" if EN else "default"
 
@@ -288,8 +304,8 @@ if not BK:
     blocks_defaults.append("buckling (lengths -> 0)")
 if not SC:
     blocks_defaults.append("support_check (type b, 0/225/7500)")
-if not AC:
-    blocks_defaults.append("angle_compression (h -> section h)")
+if ac_h <= 0:
+    blocks_defaults.append("h_load_area (h -> section h)")
 if not TC:
     blocks_defaults.append("tapered_curved (prismatic)")
 if not EN:
@@ -318,6 +334,19 @@ run = bool(run)
 # Validation & dry-run mode
 # ---------------------------------------------------------------------------
 
+# Dispatch-exact trigger conditions, mirrored from Main_EC5_6:
+#   6.1.5 compression perpendicular to the grain:
+#       alpha = 90 deg and F_xd <= 0
+#   6.2.2 compression at an angle to the grain:
+#       0 < alpha < 90 deg and F_xd <= 0 and M_yd = 0 and M_zd = 0
+# (v = (alpha_deg, F_xd, M_yd, M_zd, V_yd, V_zd, M_td))
+def _triggers_615(v):
+    return v[0] == 90.0 and v[1] <= 0.0
+
+def _triggers_622(v):
+    return 0.0 < v[0] < 90.0 and v[1] <= 0.0 and v[2] == 0.0 and v[3] == 0.0
+
+
 def _validate():
     msgs = []
     if not material_name:
@@ -333,24 +362,24 @@ def _validate():
         msgs.append("xml_path missing")
     # 6.1.5 support check needs real bearing geometry: refuse to run
     # it on the Limtreboka placeholder defaults. Trigger condition is
-    # a proxy for the library's dispatch: compression with a force
-    # component at an angle to the grain (alpha > 0, F_xd < 0).
-    if not SC and any(v[1] < 0 and v[0] > 0 for _, v in cases):
-        msgs.append("support_check: MISSING - a loadcase has angled "
-                    "compression (F_xd < 0, alpha > 0) which triggers "
-                    "the 6.1.5 support check. Connect "
-                    "NODEMaple_SupportCheck with the bearing geometry "
-                    "(type a/b, a, l, l1). Calculating 6.1.5 on "
-                    "undocumented default values is refused.")
+    # the library's own dispatch condition (alpha = 90 deg, F_xd <= 0),
+    # not a heuristic proxy.
+    if not SC and cases and any(_triggers_615(v) for _, v in cases):
+        msgs.append("support_check: MISSING - a loadcase computes 6.1.5 "
+                    "(compression perpendicular to the grain: alpha = 90 "
+                    "deg, F_xd <= 0). Connect NODEMaple_SupportCheck with "
+                    "the bearing geometry (type a/b, a, l, l1). Calculating "
+                    "6.1.5 on Limtreboka example values is refused.")
     # 6.2.2 angled compression needs the user-defined load-area height:
     # h -> section height would silently change the result (confirmed
     # on example 8: eta 0.91 worksheet vs 0.36 headless on defaults).
-    # Trigger condition: same angled-compression proxy as 6.1.5.
-    if not AC and any(v[1] < 0 and v[0] > 0 for _, v in cases):
-        msgs.append("angle_compression: MISSING - a loadcase has angled "
-                    "compression (F_xd < 0, alpha > 0) which triggers "
-                    "the 6.2.2 check. Connect NODEMaple_AngleCompression "
-                    "with the user-defined load-area height h_622. "
+    # Trigger condition is the library's own dispatch condition
+    # (0 < alpha < 90 deg, F_xd <= 0, no moments).
+    if ac_h <= 0 and cases and any(_triggers_622(v) for _, v in cases):
+        msgs.append("h_load_area: MISSING - a loadcase computes 6.2.2 "
+                    "(compression at an angle to the grain: 0 < alpha < 90 "
+                    "deg, F_xd <= 0, no moments). Connect the h_load_area "
+                    "input (load-area height h_alpha = h / cos(alpha), mm). "
                     "Calculating 6.2.2 on the section-height default is "
                     "refused.")
     # 6.3 buckling/slenderness needs real buckling lengths: zero
@@ -359,7 +388,6 @@ def _validate():
     # any loadcase dispatches into 6.3 territory (any moment, or
     # compressive axial force) without the buckling block.
     def _needs_buckling(v):
-        # v = (alpha_deg, F_xd, M_yd, M_zd, V_yd, V_zd, M_td)
         # F_xd <= 0, not < 0: with F_xd = 0 the runner's dispatch
         # routes through EC5_63 (combined checks) as well - confirmed
         # empirically 2026-11-26, pure-shear loadcase died at
@@ -404,14 +432,17 @@ if not run:
     debug = ("DRY RUN - inputs parsed:\n"
              "material : %s\nsection  : %s\n"
              "loadcases: %s\nxml_path : %s\n"
+             "h_load_area: %s\n"
              "blocks in use     : %s\n"
              "blocks on defaults: %s\nproblems : %s\n"
              % (material_name, section_name,
                 ", ".join("%s %s" % (n, v) for n, v in cases),
                 xml_path,
-                ", ".join([s for s in (src_buckling, src_615, src_622,
+                ac_h if ac_h > 0 else "default (section h)",
+                ", ".join([s for s in (src_buckling, src_615,
+                                       "h_load_area" if ac_h > 0 else "",
                                        src_64, src_652)
-                           if not s.startswith("default")]) or "none",
+                           if s and not s.startswith("default")]) or "none",
                 "; ".join(blocks_defaults) or "none",
                 "; ".join(problems) or "none"))
 else:
@@ -524,7 +555,8 @@ else:
       ', "l1_615" = ' + l1_615 + ']):')
     A('printf("DBG|block|code_615|' + src_615 + '\\n"):')
 
-    # 6.2.2 compression at an angle: h from block, else section height
+    # 6.2.2 compression at an angle: h from direct input, else section
+    # height (h_load_area replaces the former JSON wrapper component)
     h_622 = mnum(ac_h) if ac_h else "0"
     A('structure["code_622"] := table(["h_622" = if %g > 0 then %s*Unit(mm) '
       'else eval(WhateverYouNeed["sectiondata"]["h"]) end if]):'
@@ -715,6 +747,39 @@ else:
         elif s.startswith("ERR|") and err is None:
             err = s[len("ERR|"):]
 
+    # -----------------------------------------------------------------------
+    # Post-run tripwire: a check may only appear in the results if its
+    # input was connected. This is the second line of defence behind
+    # the dispatch-exact validation above: if the library's dispatch
+    # ever drifts from the mirrored trigger conditions, a check could
+    # silently run on Limtreboka/default values. The tripwire turns
+    # that silent result change into a hard error.
+    # -----------------------------------------------------------------------
+    forbidden = []
+    if not SC:
+        forbidden.append(("615", "support_check (NODEMaple_SupportCheck)"))
+    if ac_h <= 0:
+        forbidden.append(("622", "h_load_area input"))
+    if not BK:
+        # every check routed through EC5_63 / buckling territory
+        # (6.1.4 via EC5_63, 6.1.6 via EC5_63, and the 6.3 checks)
+        for code in ("614", "616", "619", "623", "624", "633"):
+            forbidden.append((code, "buckling (NODEMaple_BeamBuckling)"))
+
+    offenders = []
+    for cname, checks in lc_eta.items():
+        for code, _val in checks:
+            for fcode, block in forbidden:
+                if code == fcode:
+                    offenders.append("%s: check %s ran although %s was "
+                                     "not connected" % (cname, code, block))
+    if offenders:
+        raise ValueError(
+            "Dispatch mirror drift - results computed on defaults "
+            "(connect the named input or update the trigger "
+            "conditions in _validate): "
+            + "; ".join(sorted(set(offenders))))
+
     loadcase_list = [n for n, _ in cases]
 
     eta_tree = Grasshopper.DataTree[object]()
@@ -741,11 +806,13 @@ else:
 
     debug = ("material : %s\nsection  : %s\n"
              "loadcases: %s\nxml_path : %s\n"
+             "h_load_area: %s\n"
              "structure blocks in use     : %s\n"
              "structure blocks on defaults: %s\n"
              "parsed %d loadcase results, %d check records\n"
              % (material_name, section_name, ", ".join(loadcase_list),
                 xml_path,
+                ac_h if ac_h > 0 else "default (section h)",
                 ", ".join(blk_echo.get(k, "?")
                           for k in ("code_64", "buckling", "code_615",
                                     "code_622", "code_652")),

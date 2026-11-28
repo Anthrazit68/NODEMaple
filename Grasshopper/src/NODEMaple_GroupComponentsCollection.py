@@ -205,8 +205,10 @@ NODEMaple_SupportCheck
 
 6.1.5 Continuous and discrete supports (worksheet page 2).
 Writes structure["code_615"] = {type_615, a_615, l_615, l1_615}.
-Optional input on the runner: if unconnected, the runner uses the
-Limtreboka-example defaults (type b, a=0, l=225, l1=7500).
+
+Connect this block whenever a loadcase computes 6.1.5 (alpha = 90
+deg, F_xd <= 0): the runner refuses to run the check without it
+rather than calculate on example geometry.
 """
 import json
 
@@ -225,35 +227,6 @@ support_check = json.dumps({
     "a": _f(a),
     "l": _f(l),
     "l1": _f(l1),
-})
-
-
-# ---------------------------------------------------------------------
-# COMPONENT 6: NODEMaple_AngleCompression   (EC5 6.2.2)
-# Inputs (Item access):
-#   h_load_area : [mm]  size of load area h_alpha (= h / cos(alpha));
-#                 0 -> runner uses the section height
-# Output: angle_compression
-# ---------------------------------------------------------------------
-"""
-NODEMaple_AngleCompression
-
-6.2.2 Size of load area (worksheet page 2). The worksheet derives
-h_alpha = h / cos(alpha) from the section; do that upstream (or use
-the panel's displayed value) and feed the result here. alpha itself
-comes from the loadcase. Writes structure["code_622"] = {h_622}.
-Optional input: 0 / unconnected -> section height is used.
-"""
-import json
-
-def _f(v):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return 0.0
-
-angle_compression = json.dumps({
-    "h": _f(h_load_area),
 })
 
 
