@@ -134,7 +134,13 @@ CALCULATIONTYPE_SHORT = "Eurocode 5 part 1-1 ULS"
 
 
 def run_maple_script(script, timeout=180):
-    """Run a Maple script in a fresh cmaple process and return its output."""
+    """Run a Maple script in a fresh cmaple process and return its output.
+
+    Each run gets a fresh process: if the batch dies, its state (including
+    the calculatingAllLoadcases flag) dies with it.  What must NOT survive
+    is the process itself - on timeout the child is killed and reaped, and
+    the partial output tail is surfaced in the error message.
+    """
     env = dict(os.environ)
     env["MAPLE"] = MAPLE_ROOT
     env["PATH"] = os.path.join(MAPLE_ROOT, "bin.X86_64_WINDOWS") + \
@@ -148,7 +154,19 @@ def run_maple_script(script, timeout=180):
         env=env,
         creationflags=subprocess.CREATE_NO_WINDOW)
 
-    out, _ = proc.communicate(input=script, timeout=timeout)
+    try:
+        out, _ = proc.communicate(input=script, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # never leave an orphaned cmaple running: kill, reap, report
+        proc.kill()
+        try:
+            out, _ = proc.communicate()
+        except Exception:
+            out = ""
+        tail = out[-2000:] if out else ""
+        raise RuntimeError(
+            "cmaple did not finish within %s s (batch aborted). "
+            "Partial output tail:\n%s" % (timeout, tail))
     return out
 
 
@@ -563,55 +581,67 @@ else:
 
     names_str = ", ".join('"' + mstr(c) + '"' for c, _ in cases)
     A('loadcasenames := [' + names_str + ']:')
-    A('WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := true:')
     A('')
     A('# --- run all loadcases -------------------------------------------------')
+    A('# calculatingAllLoadcases flag: with the updated worksheet package')
+    A('# Main_EC5_6 owns the flag (set from the action argument on entry,')
+    A('# reset in a finally clause on every exit path).  The writes below')
+    A('# are belt-and-braces: they keep the flag correct during the loop')
+    A('# even if this cmaple runs against a library version without that')
+    A('# fix, and the finally guarantees the reset no matter how the loop')
+    A('# ends (normal completion, error outside the per-loadcase try, or')
+    A('# the MASTERALARM break).  Remove both writes once every deployed')
+    A('# library has the fix (step 4 of the flag cleanup).')
+    A('WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := true:')
     A('overallmax := 0:')
     A('maxlc := "":')
     A('maxcode := "":')
     A('maxdesc := "":')
     A('failedcount := 0:')
-    A('for lcname in loadcasenames do')
-    A('    force := WhateverYouNeed["calculations"]["loadcases"][lcname]:')
-    A('    printf("DBG|lc|%s|alpha=%a,F_xd=%a,M_yd=%a,M_zd=%a,'
+    A('try')
+    A('    for lcname in loadcasenames do')
+    A('        force := WhateverYouNeed["calculations"]["loadcases"][lcname]:')
+    A('        printf("DBG|lc|%s|alpha=%a,F_xd=%a,M_yd=%a,M_zd=%a,'
       'V_yd=%a,V_zd=%a,M_td=%a\\n",')
-    A('           lcname, evalf(force["alpha"]), evalf(force["F_xd"]), '
+    A('               lcname, evalf(force["alpha"]), evalf(force["F_xd"]), '
       'evalf(force["M_yd"]), evalf(force["M_zd"]),')
-    A('           evalf(force["V_yd"]), evalf(force["V_zd"]), '
+    A('               evalf(force["V_yd"]), evalf(force["V_zd"]), '
       'evalf(force["M_td"])):')
-    A('    WhateverYouNeed["calculations"]["activesettings"]'
+    A('        WhateverYouNeed["calculations"]["activesettings"]'
       '["activeloadcase"] := lcname:')
-    A('    try')
-    A('        NODETimberGUI:-Main_EC5_6("CalculateAllLoadcases"):')
-    A('        etatab := eval(WhateverYouNeed["results"]["eta"]):')
-    A('        codetab := eval(WhateverYouNeed["results"]["comments"]):')
-    A('        emax := evalf(etatab["max"]):')
-    A('        printf("REC|lc|%s|etamax|%a\\n", lcname, emax):')
-    A('        for k in [indices(etatab)] do')
-    A('            if op(k) <> "max" then')
-    A('                printf("REC|eta|%s|%a|%a\\n", lcname, op(k), '
+    A('        try')
+    A('            NODETimberGUI:-Main_EC5_6("CalculateAllLoadcases"):')
+    A('            etatab := eval(WhateverYouNeed["results"]["eta"]):')
+    A('            codetab := eval(WhateverYouNeed["results"]["comments"]):')
+    A('            emax := evalf(etatab["max"]):')
+    A('            printf("REC|lc|%s|etamax|%a\\n", lcname, emax):')
+    A('            for k in [indices(etatab)] do')
+    A('                if op(k) <> "max" then')
+    A('                    printf("REC|eta|%s|%a|%a\\n", lcname, op(k), '
       'evalf(etatab[op(k)])):')
-    A('            end if:')
-    A('        end do:')
-    A('        printf("REC|code|%s|%a|%a\\n", lcname, '
+    A('                end if:')
+    A('            end do:')
+    A('            printf("REC|code|%s|%a|%a\\n", lcname, '
       'codetab["usedcode"], codetab["usedcodeDescription"]):')
-    A('        if emax > overallmax then')
-    A('            overallmax := emax:')
-    A('            maxlc := lcname:')
-    A('            maxcode := codetab["usedcode"]:')
-    A('            maxdesc := codetab["usedcodeDescription"]:')
-    A('        end if:')
-    A('    catch:')
-    A('        printf("ERR|Main_EC5_6 failed for %s: %a\\n", lcname, '
+    A('            if emax > overallmax then')
+    A('                overallmax := emax:')
+    A('                maxlc := lcname:')
+    A('                maxcode := codetab["usedcode"]:')
+    A('                maxdesc := codetab["usedcodeDescription"]:')
+    A('            end if:')
+    A('        catch:')
+    A('            printf("ERR|Main_EC5_6 failed for %s: %a\\n", lcname, '
       '[lastexception]):')
-    A('        failedcount := failedcount + 1:')
-    A('    end try:')
-    A('    if NODEFunctions:-MASTERALARM(WhateverYouNeed["warnings"]) then')
-    A('        printf("ERR|fatal warning in loadcase %s\\n", lcname):')
-    A('        break:')
-    A('    end if:')
-    A('end do:')
-    A('WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false:')
+    A('            failedcount := failedcount + 1:')
+    A('        end try:')
+    A('        if NODEFunctions:-MASTERALARM(WhateverYouNeed["warnings"]) then')
+    A('            printf("ERR|fatal warning in loadcase %s\\n", lcname):')
+    A('            break:')
+    A('        end if:')
+    A('    end do:')
+    A('finally')
+    A('    WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false:')
+    A('end try:')
     A('')
     A('# --- governing loadcase active, save to XML ----------------------------')
     A('if maxlc <> "" then')

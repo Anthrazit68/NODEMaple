@@ -167,14 +167,15 @@ NODETimberGUI := module()
     Main_EC5_6 := proc(action::string)        
         description "Main calculation routine for EC5_6 calculations";        
         local force, activeloadcase, eta, usedcode, comments, structure, warnings, maxindex, usedcodeDescription;
-        local alpha, F_xd, M_yd, M_zd, V_yd, V_zd, M_td, results;
+        local alpha, F_xd, M_yd, M_zd, V_yd, V_zd, M_td, results, calculations;
 
         # declare local variables
-        activeloadcase := WhateverYouNeed["calculations"]["activesettings"]["activeloadcase"];
-        force := eval(WhateverYouNeed["calculations"]["loadcases"][activeloadcase]);
-        structure := WhateverYouNeed["calculations"]["structure"];
+        calculations := WhateverYouNeed["calculations"];
+        activeloadcase := calculations["activesettings"]["activeloadcase"];
+        force := eval(calculations["loadcases"][activeloadcase]);
+        structure := calculations["structure"];
         warnings := WhateverYouNeed["warnings"];
-        results := WhateverYouNeed["results"];
+        results := WhateverYouNeed["results"];        
 
         # reset eta, usedcode, usedCodeDescription, comments
         eta := table();
@@ -187,120 +188,139 @@ NODETimberGUI := module()
         results["usedcodeDescription"] := usedcodeDescription;
         results["comments"] := comments;
 
-        # 6.2.2 load area - derived from the user's h_622, not read from
-        # the GUI (previously a side effect of ReadComponentsSpecific_EC5_6;
-        # computed here so the calculation is self-sufficient for headless
-        # callers - Grasshopper bridge, scripts, other worksheets)
-        if assigned(structure["code_622"]["h_622"]) then
-            results["A_622"] := eval(WhateverYouNeed["sectiondata"]["b"] * structure["code_622"]["h_622"])
-        end if;
-
-        if action = "CalculateAllLoadcases" or action = "calculateAllLoadcasesCleanup" then		# don't reset calculated values
-
-            # updateComponents := false
-            
-        elif action = "calculation" or WhateverYouNeed["calculations"]["autocalc"] then
-            
-            # when running calculation of singular loadcase, global utilization values might not be correct anymore
-            SetProperty("TextArea_etamax_max", 'enabled', "false");
-            SetProperty("TextArea_loadcaseMax", 'enabled', "false");
-            SetProperty("TextArea_warningsAll", 'enabled', "false");			
-        
+        # --- flag sync: single owner of calculatingAllLoadcases ---
+        if action = "CalculateAllLoadcases" then
+            calculations["calculatingAllLoadcases"] := true
         else
-
-            Alert(cat("Main: action ", action, " undefined"), warnings, 3);
-            
+            calculations["calculatingAllLoadcases"] := false   # includes "calculateAllLoadcasesCleanup"!
         end if;
 
-        # deactivate detail results
-        if assigned(WhateverYouNeed["calculations"]["suppress_gui"]) then
-            if WhateverYouNeed["calculations"]["suppress_gui"] = false then 
-                HighlightResults(WhateverYouNeed["componentvariables"]["var_resultsdetails"], "deactivate");
+        # protect main routine in case a mid-run error strands the calculatingAllLoadcases flag
+        try
+            # 6.2.2 load area - derived from the user's h_622, not read from
+            # the GUI (previously a side effect of ReadComponentsSpecific_EC5_6;
+            # computed here so the calculation is self-sufficient for headless
+            # callers - Grasshopper bridge, scripts, other worksheets)
+            if assigned(structure["code_622"]["h_622"]) then
+                results["A_622"] := eval(WhateverYouNeed["sectiondata"]["b"] * structure["code_622"]["h_622"])
             end if;
-        else
-            Alert("Undefined variable suppress_gui", warnings, 1);
-            DEBUG();
-        end if;
 
-        # get force from loadcases[loadcase]
-        alpha := evalf(force["alpha"]);
-        F_xd := eval(force["F_xd"]);
-        M_yd := eval(force["M_yd"]);
-        M_zd := eval(force["M_zd"]);
-        V_yd := eval(force["V_yd"]);
-        V_zd := eval(force["V_zd"]);
-        M_td := eval(force["M_td"]);
+            if action = "CalculateAllLoadcases" or action = "calculateAllLoadcasesCleanup" then		# don't reset calculated values
 
-        eta["max"] := 0;
-
-        # 1. calculation with defined alpha
-        if alpha = 0 then
-            if F_xd >= 0 and M_yd = 0 and M_zd = 0 then	# 6.1.2 tension parallel to the grain
-                local eta612, usedcode612, usedcodeDescription612;                
-                eta["612"], usedcode["612"], usedcodeDescription["612"] := EC5_612()
-            end if;
+                # updateComponents := false
                 
-            if F_xd <= 0 and M_yd = 0 and M_zd = 0 then	# 6.1.4 compression parallel to the grain
-                # eta[1], usedcode[1] := EC5_614(A, f_c0d, force)
-                eta["614"], usedcode["614"], usedcodeDescription["614"] := EC5_63()		# forward to buckling calculation
-            end if;
+            elif action = "calculation" or calculations["autocalc"] then
                 
-            if F_xd >= 0 and (M_yd <> 0 or M_zd <> 0) then	# 6.2.3 combined bending and axial tension
-                eta["623"], usedcode["623"], usedcodeDescription["623"] := EC5_623()
+                # when running calculation of singular loadcase, global utilization values might not be correct anymore
+                SetProperty("TextArea_etamax_max", 'enabled', "false");
+                SetProperty("TextArea_loadcaseMax", 'enabled', "false");
+                SetProperty("TextArea_warningsAll", 'enabled', "false");			
+            
+            else
+
+                Alert(cat("Main: action ", action, " undefined"), warnings, 3);
+                
+            end if;
+
+            # deactivate detail results
+            if assigned(calculations["suppress_gui"]) then
+                if calculations["suppress_gui"] = false then 
+                    HighlightResults(WhateverYouNeed["componentvariables"]["var_resultsdetails"], "deactivate");
+                end if;
+            else
+                Alert("Undefined variable suppress_gui", warnings, 1);
+                DEBUG();
+            end if;
+
+            # get force from loadcases[loadcase]
+            alpha := evalf(force["alpha"]);
+            F_xd := eval(force["F_xd"]);
+            M_yd := eval(force["M_yd"]);
+            M_zd := eval(force["M_zd"]);
+            V_yd := eval(force["V_yd"]);
+            V_zd := eval(force["V_zd"]);
+            M_td := eval(force["M_td"]);
+
+            eta["max"] := 0;
+
+            # 1. calculation with defined alpha
+            if alpha = 0 then
+                if F_xd >= 0 and M_yd = 0 and M_zd = 0 then	# 6.1.2 tension parallel to the grain
+                    local eta612, usedcode612, usedcodeDescription612;                
+                    eta["612"], usedcode["612"], usedcodeDescription["612"] := EC5_612()
+                end if;
+                    
+                if F_xd <= 0 and M_yd = 0 and M_zd = 0 then	# 6.1.4 compression parallel to the grain
+                    # eta[1], usedcode[1] := EC5_614(A, f_c0d, force)
+                    eta["614"], usedcode["614"], usedcodeDescription["614"] := EC5_63()		# forward to buckling calculation
+                end if;
+                    
+                if F_xd >= 0 and (M_yd <> 0 or M_zd <> 0) then	# 6.2.3 combined bending and axial tension
+                    eta["623"], usedcode["623"], usedcodeDescription["623"] := EC5_623()
+                end if;
+                
+                if F_xd <= 0 and (M_yd <> 0 or M_zd <> 0) then	# 6.2.4 combined bending and axial compression
+                    eta["624"], usedcode["624"], usedcodeDescription["624"] := EC5_63()		# forward to buckling and torsional buckling calculation
+                end if;
             end if;
             
-            if F_xd <= 0 and (M_yd <> 0 or M_zd <> 0) then	# 6.2.4 combined bending and axial compression
-                eta["624"], usedcode["624"], usedcodeDescription["624"] := EC5_63()		# forward to buckling and torsional buckling calculation
+            if alpha = 90 * Unit('degrees') then
+                if F_xd >= 0 and M_yd = 0 and M_zd = 0 then	# 6.1.3 tension perpendicular to the grain
+                    eta["613"], usedcode["613"], usedcodeDescription["613"] := EC5_613()
+                end if;
+                
+                if F_xd <= 0 and M_yd = 0 and M_zd = 0 then	# 6.1.5 compression perpendicular to the grain
+                    eta["615"], usedcode["615"], usedcodeDescription["615"] := EC5_615()
+                end if;
             end if;
-        end if;
-        
-        if alpha = 90 * Unit('degrees') then
-            if F_xd >= 0 and M_yd = 0 and M_zd = 0 then	# 6.1.3 tension perpendicular to the grain
-                eta["613"], usedcode["613"], usedcodeDescription["613"] := EC5_613()
+
+            # 6.2.2 compression stresses at an angle to the grain
+            if alpha > 0 and alpha < 90 * Unit('degrees') and F_xd <= 0 and M_yd = 0 and M_zd = 0 then	
+                eta["622"], usedcode["622"], usedcodeDescription["622"] := EC5_622()
+            end if;	
+
+            # 2. alpha not relevant
+            # 6.1.6 Bending
+            if F_xd = 0 and (M_yd <> 0 or M_zd <> 0) then	            
+                # forward to formula that also checks lateral and lateral torsional buckling
+                # checking 6.1.6, 6.2.4 og (6.35)
+                eta["616"], usedcode["616"], usedcodeDescription["616"] := EC5_63()
+            end if;
+
+            # 6.1.7 shear
+            if V_yd <> 0 or V_zd <> 0 then	
+                eta["617"], usedcode["617"], usedcodeDescription["617"] := EC5_617()
+            end if;
+
+            # 6.1.8 Torsjon
+            if M_td <> 0 and M_yd = 0 and M_zd = 0 and F_xd = 0 then	
+                eta["618"], usedcode["618"], usedcodeDescription["618"] := EC5_618()
+            end if;
+
+            # 3. check if there is a special construction
+            if member(structure["code_64"]["ConstructionType"], {"Double tapered beam", "Curved beam", "Pitched cambered beam"}) then
+                eta["643"], usedcode["643"], usedcodeDescription["643"] := EC5_643();	# check first 6.4.3, afterwards the usual formulas
             end if;
             
-            if F_xd <= 0 and M_yd = 0 and M_zd = 0 then	# 6.1.5 compression perpendicular to the grain
-                eta["615"], usedcode["615"], usedcodeDescription["615"] := EC5_615()
+            eta["max"], maxindex := maxIndexTable(eta);
+            comments["usedcode"] := eval(usedcode[maxindex]);		# results["usedcode"]
+            comments["usedcodeDescription"] := eval(usedcodeDescription[maxindex]);
+
+            # find maximum of all loadcases, print results
+            if calculations["suppress_gui"] = false then
+                Write_eta(eta, comments);
+                PrintAlert(warnings);
             end if;
-        end if;
 
-        # 6.2.2 compression stresses at an angle to the grain
-        if alpha > 0 and alpha < 90 * Unit('degrees') and F_xd <= 0 and M_yd = 0 and M_zd = 0 then	
-            eta["622"], usedcode["622"], usedcodeDescription["622"] := EC5_622()
-        end if;	
+        catch:
+            # the run died mid-flight: report and re-raise
+            Alert(cat("Calculation aborted with error: ", lastexception[1], " — calculatingAllLoadcases flag reset"), warnings, 2);
+            error;   # bare 'error' re-raises the caught exception
 
-        # 2. alpha not relevant
-        # 6.1.6 Bending
-        if F_xd = 0 and (M_yd <> 0 or M_zd <> 0) then	            
-            # forward to formula that also checks lateral and lateral torsional buckling
-            # checking 6.1.6, 6.2.4 og (6.35)
-            eta["616"], usedcode["616"], usedcodeDescription["616"] := EC5_63()
-        end if;
+        finally:
+            WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false;
 
-        # 6.1.7 shear
-        if V_yd <> 0 or V_zd <> 0 then	
-            eta["617"], usedcode["617"], usedcodeDescription["617"] := EC5_617()
-        end if;
-
-        # 6.1.8 Torsjon
-        if M_td <> 0 and M_yd = 0 and M_zd = 0 and F_xd = 0 then	
-            eta["618"], usedcode["618"], usedcodeDescription["618"] := EC5_618()
-        end if;
-
-        # 3. check if there is a special construction
-        if member(structure["code_64"]["ConstructionType"], {"Double tapered beam", "Curved beam", "Pitched cambered beam"}) then
-            eta["643"], usedcode["643"], usedcodeDescription["643"] := EC5_643();	# check first 6.4.3, afterwards the usual formulas
-        end if;
-        
-        eta["max"], maxindex := maxIndexTable(eta);
-        comments["usedcode"] := eval(usedcode[maxindex]);		# results["usedcode"]
-        comments["usedcodeDescription"] := eval(usedcodeDescription[maxindex]);
-
-        # find maximum of all loadcases, print results
-        if WhateverYouNeed["calculations"]["suppress_gui"] = false then
-            Write_eta(eta, comments);
-            PrintAlert(warnings);
-        end if;
+        end try;
         
     end proc:
 
@@ -312,11 +332,12 @@ NODETimberGUI := module()
         local buckling, l_ky, l_kz, l_efy, l_efz;		# read variables
         local code_615, type_615, a_615, l_615, l1_615;
         local ConstructionType, alpha_ap, tapered_N, r_in, t_lam, l_curve, code_64;
-        local code_652, code_622, alpha_622;
+        local code_652, code_622, alpha_622, calculations;
 
+        calculations := WhateverYouNeed["calculations"];
         materialdata := WhateverYouNeed["materialdata"];
         sectiondata := WhateverYouNeed["sectiondata"];
-        structure := WhateverYouNeed["calculations"]["structure"];
+        structure := calculations["structure"];
         warnings := WhateverYouNeed["warnings"];
         
         # TypeOfAction
@@ -327,8 +348,8 @@ NODETimberGUI := module()
         # "64"
 
         # if TypeOfAction = "all" then
-        #	WhateverYouNeed["calculations"]["activesettings"]["activematerial"] := GetProperty("TextArea_activematerial", value);
-        #	WhateverYouNeed["calculations"]["activesettings"]["activesection"] := GetProperty("TextArea_activesection", value);
+        #	calculations["activesettings"]["activematerial"] := GetProperty("TextArea_activematerial", value);
+        #	calculations["activesettings"]["activesection"] := GetProperty("TextArea_activesection", value);
         # end if;
 
         if TypeOfAction = "all" or TypeOfAction = "stability" then
@@ -339,9 +360,9 @@ NODETimberGUI := module()
             # Maple drops value when value is one
             if assigned(structure["buckling"]) = false then			
                 buckling := table();
-                WhateverYouNeed["calculations"]["structure"]["buckling"] := eval(buckling)
+                calculations["structure"]["buckling"] := eval(buckling)
             else
-                buckling := WhateverYouNeed["calculations"]["structure"]["buckling"]
+                buckling := calculations["structure"]["buckling"]
             end if;
 
             # don't use slider values here, but textarea - value might be out of boundary for slider
@@ -534,9 +555,11 @@ NODETimberGUI := module()
     # EC5_8
     InitSpecific_EC5_8 := proc()
         description "Specific initialization values";        
-        local var_numeric, var_loadvariables, var_connection_cut, var_connection_angle, var_connection_length, var_units, var_calculations_FastenerPatterns, FastenerPatterns, var_calculations_fasteners;
+        local var_numeric, var_loadvariables, var_connection_cut, var_connection_angle, var_connection_length, var_units,
+         var_calculations_FastenerPatterns, FastenerPatterns, var_calculations_fasteners, calculations;
         
-        WhateverYouNeed["calculations"]["calculationtype_short"] := "EC5 part 1-1 Connections";		# for export to Excel
+        calculations := WhateverYouNeed["calculations"];
+        calculations["calculationtype_short"] := "EC5 part 1-1 Connections";		# for export to Excel
 
         # libFastenerPattern start
         var_calculations_FastenerPatterns := {"activeFastenerPattern", "activematerial1", "activematerial2", "activesection1", "activesection2",
@@ -580,7 +603,7 @@ NODETimberGUI := module()
         WhateverYouNeed["componentvariables"]["var_ComboBox"] := WhateverYouNeed["componentvariables"]["var_ComboBox"] union {"FastenerPatterns", "-connection", "-fastener"};
 
         var_loadvariables := {"f_814"};
-        WhateverYouNeed["calculations"]["loadvariables"] := WhateverYouNeed["calculations"]["loadvariables"] union var_loadvariables;
+        calculations["loadvariables"] := calculations["loadvariables"] union var_loadvariables;
 
         WhateverYouNeed["componentvariables"]["var_connection_cut"] := var_connection_cut;
         WhateverYouNeed["componentvariables"]["var_connection_length"] := var_connection_length;
@@ -588,9 +611,9 @@ NODETimberGUI := module()
         WhateverYouNeed["componentvariables"]["var_connection_graindirection"] := {"graindirection1", "graindirection2", "graindirectionsteel"};
 
         # need to setup variable for storing values, but only if missing
-        if assigned(WhateverYouNeed["calculations"]["structure"]["FastenerPatterns"]) = false then
+        if assigned(calculations["structure"]["FastenerPatterns"]) = false then
             FastenerPatterns := table();
-            WhateverYouNeed["calculations"]["structure"]["FastenerPatterns"] := eval(FastenerPatterns)
+            calculations["structure"]["FastenerPatterns"] := eval(FastenerPatterns)
         end if;	
     end proc:
 
@@ -607,7 +630,7 @@ NODETimberGUI := module()
         warnings := WhateverYouNeed["warnings"];
         fastener := structure["fastener"];
         fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
-        force := WhateverYouNeed["calculations"]["loadcases"][activesettings["activeloadcase"]];
+        force := calculations["loadcases"][activesettings["activeloadcase"]];
         results := WhateverYouNeed["results"];
 
         # reset eta, usedcode, usedCodeDescription, comments
@@ -627,178 +650,197 @@ NODETimberGUI := module()
         chosenFastener := fastener["chosenFastener"];
         d := fastener["fastener_d"];
 
-        if action = "CalculateAllLoadcases" or action = "calculateAllLoadcasesCleanup" then		# don't reset calculated values
-
-            # updateComponents := false
-            
-        elif action = "calculation" or WhateverYouNeed["calculations"]["autocalc"] then
-            
-            # when running calculation of singular loadcase, global utilization values might not be correct anymore
-            SetProperty("TextArea_etamax_max", 'enabled', "false");
-            SetProperty("TextArea_loadcaseMax", 'enabled', "false");
-            SetProperty("TextArea_warningsAll", 'enabled', "false");			
-        
+        # --- flag sync: single owner of calculatingAllLoadcases ---
+        if action = "CalculateAllLoadcases" then
+            calculations["calculatingAllLoadcases"] := true
         else
-
-            Alert(cat("Main: action ", action, " undefined"), warnings, 3);
-            
-        end if;
-        
-
-        # are we running in a readin mode from XMLImport, prohibit change of section in MaterialChanged
-        calculations["XMLImport"] := false;
-
-        checkServiceclass(WhateverYouNeed);	# Annex
-
-        # geometry dependent routines will not be run when calculating all loadcases
-        # calculating number of shearplanes, thickness, number of timber layers in connection	
-        if WhateverYouNeed["calculations"]["calculatingAllLoadcases"] = false then
-
-            calculateShearplanes();					# EC5_81	
-            validateConnection(WhateverYouNeed);					# EC5_8_SetVisibilityCombobox
-            calculate_t_total();					# EC5_81
-            calculate_t();							# EC5_83, 8.3.1.1(1), calculate t_eff, t_pen, n_tip
-
-            if MASTERALARM(warnings) = true then
-                HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
-                return
-            end if;
-
-            # calculate metal fastener values
-            # check if user overrides calculated settings
-            if fastener["calculateAsNail"] = "true" then
-                comments["calculateAsNail"] := "calculate as nail";
-            elif assigned(comments["calculateAsNail"]) then
-                comments["calculateAsNail"] := evaln(comments["calculateAsNail"])		# remove entry
-            end if;
-
-            GetCalculatedFastener();
-            comments["calculation"] := cat(chosenFastener, ", calculated as ", fastenervalues["calculatedFastener"]);
-
-            GetFastenervalues();		# EC5_83: check if fastenervalues are predefined or need to be calculated, M_yRk, f_tensk
-
-            if MASTERALARM(warnings) = true then
-                HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
-                return
-            end if;
-
-            calculate_amin_max();		# calculate force independent minimum distance values
-            
+            calculations["calculatingAllLoadcases"] := false   # includes "calculateAllLoadcasesCleanup"!
         end if;
 
-    # check if calculateMinimumdistance should be run first, because min. a1 and a2 distance could be used when finding number of fasteners in row and column
+        try
 
-        NODEFastenerPattern:-CalculateForcesInConnection(WhateverYouNeed);		# reads fastener definition and calculates points and forces
-        
-        if WhateverYouNeed["calculations"]["calculatingAllLoadcases"] = false then
-            
-            NODEFastenerPattern:-PlotResults(WhateverYouNeed)
-            
-        end if;
-            
-        if MASTERALARM(warnings) = true then
-            HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
-            return
-        end if;
+            if action = "CalculateAllLoadcases" or action = "calculateAllLoadcasesCleanup" then		# don't reset calculated values
 
-        # calculate alpha dependent values
-        # as per now not implemented properly, as it is almost impossible to use proper alpha values (e.g. moment in connections, each bolt has different alpha 'value')
-        if WhateverYouNeed["calculations"]["calculatingAllLoadcases"] = false then
-
-            calculateMinimumdistances();		# EC5_8_minimumdistance, as per now not calculated with correct alpha angle, but alpha = 0
-            # calculate_f_hk(WhateverYouNeed);				# EC5_85, characteristic embedment strength values	
-            calculate_n_ef();				# calculate reduction factor for fasteners in a row
-
-            if MASTERALARM(warnings) = true then
-                HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
-                return
-            end if;
-            
-        end if;
-
-        # force in axial direction of fastener
-        if WhateverYouNeed["calculations"]["calculatingAllLoadcases"] = false then
-            
-            calculate_F_axR();		# EC5_83, need to calculate value also if there is no axiallyLoaded condition (calculate_F_vR)
-            if force["F_axd"] > 0 then
-                WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := true;
-                comments["axiallyLoaded"] := "axially loaded";
+                # updateComponents := false
                 
-            else								# assigned(comments["axiallyLoaded"]) then
-                WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := false;
-                if assigned(comments["axiallyLoaded"]) then
-                    comments["axiallyLoaded"] := evaln(comments["axiallyLoaded"])
+            elif action = "calculation" or calculations["autocalc"] then
+                
+                # when running calculation of singular loadcase, global utilization values might not be correct anymore
+                SetProperty("TextArea_etamax_max", 'enabled', "false");
+                SetProperty("TextArea_loadcaseMax", 'enabled', "false");
+                SetProperty("TextArea_warningsAll", 'enabled', "false");			
+            
+            else
+
+                Alert(cat("Main: action ", action, " undefined"), warnings, 3);
+                
+            end if;
+            
+
+            # are we running in a readin mode from XMLImport, prohibit change of section in MaterialChanged
+            calculations["XMLImport"] := false;
+
+            checkServiceclass(WhateverYouNeed);	# Annex
+
+            # geometry dependent routines will not be run when calculating all loadcases
+            # calculating number of shearplanes, thickness, number of timber layers in connection	
+            if calculations["calculatingAllLoadcases"] = false then
+
+                calculateShearplanes();					# EC5_81	
+                validateConnection(WhateverYouNeed);					# EC5_8_SetVisibilityCombobox
+                calculate_t_total();					# EC5_81
+                calculate_t();							# EC5_83, 8.3.1.1(1), calculate t_eff, t_pen, n_tip
+
+                if MASTERALARM(warnings) = true then
+                    HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
+                    return
+                end if;
+
+                # calculate metal fastener values
+                # check if user overrides calculated settings
+                if fastener["calculateAsNail"] = "true" then
+                    comments["calculateAsNail"] := "calculate as nail";
+                elif assigned(comments["calculateAsNail"]) then
+                    comments["calculateAsNail"] := evaln(comments["calculateAsNail"])		# remove entry
+                end if;
+
+                GetCalculatedFastener();
+                comments["calculation"] := cat(chosenFastener, ", calculated as ", fastenervalues["calculatedFastener"]);
+
+                GetFastenervalues();		# EC5_83: check if fastenervalues are predefined or need to be calculated, M_yRk, f_tensk
+
+                if MASTERALARM(warnings) = true then
+                    HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
+                    return
+                end if;
+
+                calculate_amin_max();		# calculate force independent minimum distance values
+                
+            end if;
+
+            # check if calculateMinimumdistance should be run first, because min. a1 and a2 distance could be used when finding number of fasteners in row and column
+
+            NODEFastenerPattern:-CalculateForcesInConnection(WhateverYouNeed);		# reads fastener definition and calculates points and forces
+            
+            if calculations["calculatingAllLoadcases"] = false then
+                
+                NODEFastenerPattern:-PlotResults(WhateverYouNeed)
+                
+            end if;
+                
+            if MASTERALARM(warnings) = true then
+                HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
+                return
+            end if;
+
+            # calculate alpha dependent values
+            # as per now not implemented properly, as it is almost impossible to use proper alpha values (e.g. moment in connections, each bolt has different alpha 'value')
+            if calculations["calculatingAllLoadcases"] = false then
+
+                calculateMinimumdistances();		# EC5_8_minimumdistance, as per now not calculated with correct alpha angle, but alpha = 0
+                # calculate_f_hk(WhateverYouNeed);				# EC5_85, characteristic embedment strength values	
+                calculate_n_ef();				# calculate reduction factor for fasteners in a row
+
+                if MASTERALARM(warnings) = true then
+                    HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
+                    return
                 end if;
                 
-            end if;		
-        
-            if MASTERALARM(warnings) = true then
-                HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
-                return
             end if;
-        end if;
 
-        # check predrill requirement 8.3.1.1(2)
-        if WhateverYouNeed["calculations"]["calculatingAllLoadcases"] = false then
-
-            checkPredrilled();			# EC5_83
-            checkPassed := checkAnchorageLength(false, WhateverYouNeed);			# EC5_83, CheckSingleShearPlane - check if just one shearplane should be used, even if fastener openes for two
-
-            if MASTERALARM(warnings) = true then
-                HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
-                return
+            # force in axial direction of fastener
+            if calculations["calculatingAllLoadcases"] = false then
+                
+                calculate_F_axR();		# EC5_83, need to calculate value also if there is no axiallyLoaded condition (calculate_F_vR)
+                if force["F_axd"] > 0 then
+                    WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := true;
+                    comments["axiallyLoaded"] := "axially loaded";
+                    
+                else								# assigned(comments["axiallyLoaded"]) then
+                    WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := false;
+                    if assigned(comments["axiallyLoaded"]) then
+                        comments["axiallyLoaded"] := evaln(comments["axiallyLoaded"])
+                    end if;
+                    
+                end if;		
+            
+                if MASTERALARM(warnings) = true then
+                    HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
+                    return
+                end if;
             end if;
+
+            # check predrill requirement 8.3.1.1(2)
+            if calculations["calculatingAllLoadcases"] = false then
+
+                checkPredrilled();			# EC5_83
+                checkPassed := checkAnchorageLength(false, WhateverYouNeed);			# EC5_83, CheckSingleShearPlane - check if just one shearplane should be used, even if fastener openes for two
+
+                if MASTERALARM(warnings) = true then
+                    HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
+                    return
+                end if;
+                
+            end if;
+
+            #	if calculations["calculatingAllLoadcases"] = false then
+
+                    # this needs to be calculated for every fastener, if different angles in connection
+                    # calculate_F_vR(WhateverYouNeed);		# EC5_82
+                    # calculate_F_90R(WhateverYouNeed);		# EC5_81, splitting capacity, moved into EC5_814
+
+            #		if MASTERALARM(warnings) = true then
+            #			HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
+            #			return
+            #		end if;
+                    
+            #	end if;
+
+            NODETimberEN1995:-calculate_f_h0k();		# 8.3.1.1(5)
+                
+            # 8.3.3
+            # global chosenFastener, nailSurface, eta, eta_v, eta_ax, eta_814, F_axEd, F_vEd, F_axRd_total, F_vRd_total;
+            # local variabl1es, j, dummy, dummy1;
+
+            eta["max"] := 0;
+
+            eta["812"], usedcode["812"], usedcodeDescription["812"] := EC5_812();			# 8.1.2 Multiple fastener connections
             
-        end if;
+            eta["814"], usedcode["814"], usedcodeDescription["814"] := EC5_814();			# 8.1.4 Connection forces at an angle to the grain
 
-    #	if WhateverYouNeed["calculations"]["calculatingAllLoadcases"] = false then
+            eta["832"], usedcode["832"], usedcodeDescription["832"] := EC5_832();			# 8.3.2/8.7.2 Axially loaded nails/screw
 
-            # this needs to be calculated for every fastener, if different angles in connection
-            # calculate_F_vR(WhateverYouNeed);		# EC5_82
-            # calculate_F_90R(WhateverYouNeed);		# EC5_81, splitting capacity, moved into EC5_814
+            eta["62net"], usedcode["62net"], usedcodeDescription["62net"] := EC5_62net();	# EC5_81, check of beam net tension area
 
-    #		if MASTERALARM(warnings) = true then
-    #			HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
-    #			return
-    #		end if;
-            
-    #	end if;
+            if WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] then
+                eta["833"], usedcode["833"], usedcodeDescription["833"] := EC5_833()		# 8.3.3 Combined laterally and axially loaded nails	
+            else
+                eta["833"] := 0
+            end if;
 
-        NODETimberEN1995:-calculate_f_h0k();		# 8.3.1.1(5)
-            
-        # 8.3.3
-        # global chosenFastener, nailSurface, eta, eta_v, eta_ax, eta_814, F_axEd, F_vEd, F_axRd_total, F_vRd_total;
-        # local variabl1es, j, dummy, dummy1;
+            eta["AnnexA"], usedcode["AnnexA"], usedcodeDescription["AnnexA"] := AnnexA();	# Annex A: Block Shear check
 
-        eta["max"] := 0;
+            eta["BoltSteel"], usedcode["BoltSteel"], usedcodeDescription["BoltSteel"] := BoltandSteelCapacity();
 
-        eta["812"], usedcode["812"], usedcodeDescription["812"] := EC5_812();			# 8.1.2 Multiple fastener connections
-        
-        eta["814"], usedcode["814"], usedcodeDescription["814"] := EC5_814();			# 8.1.4 Connection forces at an angle to the grain
+            eta["max"], maxindex := maxIndexTable(eta);
+            comments["usedcode"] := eval(usedcode[maxindex]);
+            comments["usedcodeDescription"] := eval(usedcodeDescription[maxindex]);
 
-        eta["832"], usedcode["832"], usedcodeDescription["832"] := EC5_832();			# 8.3.2/8.7.2 Axially loaded nails/screw
+            # find maximum of all loadcases, print results
+            if calculations["suppress_gui"] = false then
+                Write_eta(eta, comments);
+                PrintAlert(warnings);
+            end if;
 
-        eta["62net"], usedcode["62net"], usedcodeDescription["62net"] := EC5_62net();	# EC5_81, check of beam net tension area
+        catch:
+            # the run died mid-flight: report and re-raise
+            Alert(cat("Calculation aborted with error: ", lastexception[1], " — calculatingAllLoadcases flag reset"), warnings, 2);
+            error;   # bare 'error' re-raises the caught exception
 
-        if WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] then
-            eta["833"], usedcode["833"], usedcodeDescription["833"] := EC5_833()		# 8.3.3 Combined laterally and axially loaded nails	
-        else
-            eta["833"] := 0
-        end if;
+        finally:
+            WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false;
 
-        eta["AnnexA"], usedcode["AnnexA"], usedcodeDescription["AnnexA"] := AnnexA();	# Annex A: Block Shear check
-
-        eta["BoltSteel"], usedcode["BoltSteel"], usedcodeDescription["BoltSteel"] := BoltandSteelCapacity();
-
-        eta["max"], maxindex := maxIndexTable(eta);
-        comments["usedcode"] := eval(usedcode[maxindex]);
-        comments["usedcodeDescription"] := eval(usedcodeDescription[maxindex]);
-
-        # find maximum of all loadcases, print results
-        if WhateverYouNeed["calculations"]["suppress_gui"] = false then
-            Write_eta(eta, comments);
-            PrintAlert(warnings);
-        end if;
+        end try;
 
     end proc:
 
@@ -912,23 +954,24 @@ NODETimberGUI := module()
 
     RunAfterRestoresettings_EC5_8 := proc()
         description "Procedures defining settings after restore from storesettings";
-        local partsnumber, activematerial, activesection, materialdataAll, sectiondataAll, dummy, dummy1, pos;
+        local partsnumber, activematerial, activesection, materialdataAll, sectiondataAll, dummy, dummy1, pos, calculations;
 
         materialdataAll := WhateverYouNeed["materialdataAll"];
         sectiondataAll := WhateverYouNeed["sectiondataAll"];
+        calculations := WhateverYouNeed["calculations"];
 
         # set Combobox values dependent on stored definitions
         for partsnumber in {"1", "2"} do		
 
-            if assigned(WhateverYouNeed["calculations"]["activesettings"][cat("activematerial", partsnumber)]) then
-                activematerial := WhateverYouNeed["calculations"]["activesettings"][cat("activematerial", partsnumber)];
+            if assigned(calculations["activesettings"][cat("activematerial", partsnumber)]) then
+                activematerial := calculations["activesettings"][cat("activematerial", partsnumber)];
                 NODETimberEN1995:-GetMaterialdata(activematerial, WhateverYouNeed);
                 materialdataAll[partsnumber] := eval(WhateverYouNeed["materialdata"]);
                 NODETimberEN1995:-SetComboBoxMaterial(WhateverYouNeed, false, partsnumber);			
             end if;
 
-            if assigned(WhateverYouNeed["calculations"]["activesettings"][cat("activesection", partsnumber)]) then
-                activesection := WhateverYouNeed["calculations"]["activesettings"][cat("activesection", partsnumber)];
+            if assigned(calculations["activesettings"][cat("activesection", partsnumber)]) then
+                activesection := calculations["activesettings"][cat("activesection", partsnumber)];
                 NODETimberEN1995:-GetSectiondata(activesection, WhateverYouNeed);			
                 sectiondataAll[partsnumber] := eval(WhateverYouNeed["sectiondata"]);
                 SetComboBoxSection(WhateverYouNeed, partsnumber);	# Set Combobox Section if possible		
@@ -937,9 +980,9 @@ NODETimberGUI := module()
         end do;
 
         # steel
-        if assigned(WhateverYouNeed["calculations"]["activesettings"]["activematerialsteel"]) then
+        if assigned(calculations["activesettings"]["activematerialsteel"]) then
             
-            activematerial := WhateverYouNeed["calculations"]["activesettings"]["activematerialsteel"];
+            activematerial := calculations["activesettings"]["activematerialsteel"];
             NODESteelEN1993:-GetMaterialdata(activematerial, WhateverYouNeed);		
             materialdataAll["steel"] := eval(WhateverYouNeed["materialdata"]);
 
@@ -949,7 +992,7 @@ NODETimberGUI := module()
                 SetProperty("ComboBox_steelgrade", 'selectedindex', pos-1);			
             end if;		
             
-            activesection := WhateverYouNeed["calculations"]["activesettings"]["activesectionsteel"];
+            activesection := calculations["activesettings"]["activesectionsteel"];
             NODESteelEN1993:-GetSectiondata(activesection, WhateverYouNeed);
             sectiondataAll["steel"] := eval(WhateverYouNeed["sectiondata"]);
             SetProperty("TextArea_section_bsteel", 'value', convert(WhateverYouNeed["sectiondataAll"]["steel"]["b"], 'unit_free'));
@@ -962,12 +1005,12 @@ NODETimberGUI := module()
     
     # Timber Beam with Opening
     InitSpecific_Opening := proc()
-        description "Declare some global variables before use";
-        global WhateverYouNeed;
-        local var_calculations, var_numeric, var_loadvariables, var_units, var_connection_cut, var_connection_angle, var_connection_length;
-            # var_connection_cut, var_connection_angle, ;	
+        local var_calculations, var_numeric, var_loadvariables, var_units, var_connection_cut, var_connection_angle, var_connection_length, calculations;
+            # var_connection_cut, var_connection_angle, ;
+
+        calculations := WhateverYouNeed["calculations"];
         
-        WhateverYouNeed["calculations"]["calculationtype_short"] := "Timber beam with opening";		# for export to Excel
+        calculations["calculationtype_short"] := "Timber beam with opening";		# for export to Excel
             
         var_calculations := {"positionnumber", "positiontitle", "activeloadcase", "activematerial", "activesection", "timbertype", "b", "h", "strengthclass", "serviceclass", "loaddurationclass", "reactionforces",
                         "numberOfFasteners", "chosenFastener", "calculateAsNail", "nailForm", "nailSurface", "fastener_d", "fastenerProducer", "fastenerProduct", "fastener_ls", "fastener_dh",
@@ -995,7 +1038,7 @@ NODETimberGUI := module()
         
         WhateverYouNeed["componentvariables"]["var_storeitems"] := eval(WhateverYouNeed["componentvariables"]["var_storeitems"] union {});
 
-        WhateverYouNeed["calculations"]["loadvariables"] := WhateverYouNeed["calculations"]["loadvariables"] union var_loadvariables;
+        calculations["loadvariables"] := calculations["loadvariables"] union var_loadvariables;
 
     end proc:
 
@@ -1035,23 +1078,24 @@ NODETimberGUI := module()
 
     RunAfterRestoresettings_Opening := proc()
         description "Procedures defining settings after restore from storesettings";
-        local partsnumber, activematerial, activesection, materialdataAll, sectiondataAll;
+        local partsnumber, activematerial, activesection, materialdataAll, sectiondataAll, calculations;
 
         materialdataAll := WhateverYouNeed["materialdataAll"];
         sectiondataAll := WhateverYouNeed["sectiondataAll"];
+        calculations := WhateverYouNeed["calculations"];
 
         # set Combobox values dependent on stored definitions
         for partsnumber in {"1", "2"} do		
             
-            if assigned(WhateverYouNeed["calculations"]["activesettings"][cat("activematerial", partsnumber)]) then
-                activematerial := WhateverYouNeed["calculations"]["activesettings"][cat("activematerial", partsnumber)];
+            if assigned(calculations["activesettings"][cat("activematerial", partsnumber)]) then
+                activematerial := calculations["activesettings"][cat("activematerial", partsnumber)];
                 NODETimberEN1995:-GetMaterialdata(activematerial, WhateverYouNeed);
                 materialdataAll[partsnumber] := eval(WhateverYouNeed["materialdata"]);
                 NODETimberEN1995:-SetComboBoxMaterial(WhateverYouNeed, false, partsnumber);			
             end if;
 
-            if assigned(WhateverYouNeed["calculations"]["activesettings"][cat("activesection", partsnumber)]) then
-                activesection := WhateverYouNeed["calculations"]["activesettings"][cat("activesection", partsnumber)];
+            if assigned(calculations["activesettings"][cat("activesection", partsnumber)]) then
+                activesection := calculations["activesettings"][cat("activesection", partsnumber)];
                 NODETimberEN1995:-GetSectiondata(activesection, WhateverYouNeed);			
                 sectiondataAll[partsnumber] := eval(WhateverYouNeed["sectiondata"]);
 
@@ -1175,7 +1219,7 @@ NODETimberGUI := module()
         warnings := WhateverYouNeed["warnings"];
         fastener := structure["fastener"];
         fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
-        # force := WhateverYouNeed["calculations"]["loadcases"][activesettings["activeloadcase"]];
+        # force := calculations["loadcases"][activesettings["activeloadcase"]];
         results := WhateverYouNeed["results"];
         
         openingResult := table();
@@ -1218,69 +1262,88 @@ NODETimberGUI := module()
         structure["connection"]["connection1"] := "Timber";
         structure["connection"]["connection2"] := "Timber";
         
-        structure["connection"]["lengthleft1"] := max(500 * Unit('mm'), WhateverYouNeed["calculations"]["structure"]["opening"]["opening_a"] / 2 + 200 * Unit('mm'));
+        structure["connection"]["lengthleft1"] := max(500 * Unit('mm'), calculations["structure"]["opening"]["opening_a"] / 2 + 200 * Unit('mm'));
         structure["connection"]["lengthright1"] := structure["connection"]["lengthleft1"];	
+
+        # --- flag sync: single owner of calculatingAllLoadcases ---
+        if action = "CalculateAllLoadcases" then
+            calculations["calculatingAllLoadcases"] := true
+        else
+            calculations["calculatingAllLoadcases"] := false   # includes "calculateAllLoadcasesCleanup"!
+        end if;
 
         # geometry dependent routines will not be run when calculating all loadcases
         # calculating number of shearplanes, thickness, number of timber layers in connection	
 
-        checkOpeningGeometry(WhateverYouNeed);		# needed for calculatingAllLoadcases as well
-        if MASTERALARM(warnings) = true then
-            return
-        end if;
-        
-        if WhateverYouNeed["calculations"]["calculatingAllLoadcases"] = false then
-
-            calculate_t(WhateverYouNeed);							# EC5_83, 8.3.1.1(1), calculate t_eff, t_pen, n_tip
+        try
+            checkOpeningGeometry(WhateverYouNeed);		# needed for calculatingAllLoadcases as well
             if MASTERALARM(warnings) = true then
                 return
             end if;
+            
+            if calculations["calculatingAllLoadcases"] = false then
 
-            if WhateverYouNeed["calculations"]["structure"]["opening"]["reinforcement"] = "interior" then
-                # calculate metal fastener values
-                # check if user overrides calculated settings
-                if fastener["calculateAsNail"] = "true" then
-                    comments["calculateAsNail"] := "calculate as nail";
-                elif assigned(comments["calculateAsNail"]) then
-                    comments["calculateAsNail"] := evaln(comments["calculateAsNail"])		# remove entry
-                end if;
-
-                GetCalculatedFastener(WhateverYouNeed);	
-                comments["calculation"] := cat(chosenFastener, ", calculated as ", fastenervalues["calculatedFastener"]);
-
-                GetFastenervalues(WhateverYouNeed);		# EC5_83: check if fastenervalues are predefined or need to be calculated, M_yRk, f_tensk
-                calculate_F_axR(WhateverYouNeed);			# EC5_83, need to calculate value also if there is no axiallyLoaded condition (calculate_F_vR)
-
+                calculate_t(WhateverYouNeed);							# EC5_83, 8.3.1.1(1), calculate t_eff, t_pen, n_tip
                 if MASTERALARM(warnings) = true then
-    #				HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
                     return
                 end if;
-            end if;		
-        end if;
 
-        # check if load excentricity is correct
+                if calculations["structure"]["opening"]["reinforcement"] = "interior" then
+                    # calculate metal fastener values
+                    # check if user overrides calculated settings
+                    if fastener["calculateAsNail"] = "true" then
+                        comments["calculateAsNail"] := "calculate as nail";
+                    elif assigned(comments["calculateAsNail"]) then
+                        comments["calculateAsNail"] := evaln(comments["calculateAsNail"])		# remove entry
+                    end if;
 
-        CheckLoadExcentricity(WhateverYouNeed);
-        if WhateverYouNeed["calculations"]["structure"]["opening"]["reinforcement"] = "interior" then
-            calculate_amin_max(WhateverYouNeed);		# calculate force independent minimum distance values
-            PrintMinimumdistance("1", WhateverYouNeed);
-        end if;
-        
-        calculate_BeamWithOpening(WhateverYouNeed);
+                    GetCalculatedFastener(WhateverYouNeed);	
+                    comments["calculation"] := cat(chosenFastener, ", calculated as ", fastenervalues["calculatedFastener"]);
 
-        if WhateverYouNeed["calculations"]["suppress_gui"] = false then
-            NODEFastenerPattern:-PlotResults(WhateverYouNeed)
-        end if;
+                    GetFastenervalues(WhateverYouNeed);		# EC5_83: check if fastenervalues are predefined or need to be calculated, M_yRk, f_tensk
+                    calculate_F_axR(WhateverYouNeed);			# EC5_83, need to calculate value also if there is no axiallyLoaded condition (calculate_F_vR)
 
-        eta["max"], maxindex := maxIndexTable(eta);
-    #	comments["usedcode"] := eval(usedcode[maxindex]);
-    #	comments["usedcodeDescription"] := eval(usedcodeDescription[maxindex]);
+                    if MASTERALARM(warnings) = true then
+        #				HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
+                        return
+                    end if;
+                end if;		
+            end if;
 
-        # find maximum of all loadcases, print results
-        if WhateverYouNeed["calculations"]["suppress_gui"] = false then
-            Write_eta(eta, comments);
-            PrintAlert(warnings);
-        end if;
+            # check if load excentricity is correct
+
+            CheckLoadExcentricity(WhateverYouNeed);
+            if calculations["structure"]["opening"]["reinforcement"] = "interior" then
+                calculate_amin_max(WhateverYouNeed);		# calculate force independent minimum distance values
+                PrintMinimumdistance("1", WhateverYouNeed);
+            end if;
+            
+            calculate_BeamWithOpening(WhateverYouNeed);
+
+            if calculations["suppress_gui"] = false then
+                NODEFastenerPattern:-PlotResults(WhateverYouNeed)
+            end if;
+
+            eta["max"], maxindex := maxIndexTable(eta);
+        #	comments["usedcode"] := eval(usedcode[maxindex]);
+        #	comments["usedcodeDescription"] := eval(usedcodeDescription[maxindex]);
+
+            # find maximum of all loadcases, print results
+            if calculations["suppress_gui"] = false then
+                Write_eta(eta, comments);
+                PrintAlert(warnings);
+            end if;
+
+        catch:
+            # the run died mid-flight: report and re-raise
+            Alert(cat("Calculation aborted with error: ", lastexception[1], " — calculatingAllLoadcases flag reset"), warnings, 2);
+            error;   # bare 'error' re-raises the caught exception
+
+        finally:
+            WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false;
+
+        end try;
+
     end proc:
 
 end module:

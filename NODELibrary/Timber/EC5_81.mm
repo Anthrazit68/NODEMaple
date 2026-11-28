@@ -225,6 +225,19 @@ calculate_F_90R := proc()
 		if structure["connection"][cat("connection", part)] <> "Timber" then
 			next
 		end if;
+
+		if assigned(distance["h_e"][cat(part, "L")]) = false
+			or assigned(distance["h_e"][cat(part, "R")]) = false
+			or assigned(distance["h_e_index"][cat(part, "L")]) = false
+			or assigned(distance["h_e_index"][cat(part, "R")]) = false
+			or assigned(distance["FastenersInRow"][part]) = false
+			or assigned(distance["FastenersInRowDistance"][part]) = false then
+
+			Alert(cat("8.1.4: splitting check skipped for part ", part, ", fastener distance values not calculated"), warnings, 2);
+			next;		# skip this part, keep other checks alive
+    	end if;
+    # ---------------------------------------------------------
+
 		# calculate characteristic splitting capacity
 		t := sectiondataAll[part]["b"];
 		h := sectiondataAll[part]["h"];
@@ -615,7 +628,7 @@ end proc:
 EC5_814 := proc()
 	description "8.1.4 Connection forces at an angle to the grain";
 	local F_90Rd, alpha, alphaForce, alphaBeam, F_hd, F_vd, F_Ed, F_vEd, activeloadcase, warnings,	part, eta, comments, usedcode, structure,
-		f_814, eta_814_NA_DE, usedcode_NA_DE, comments_NA_DE, h_e, a_r, i, calculate_814_NA_DE;
+		f_814, eta_814_NA_DE, usedcode_NA_DE, comments_NA_DE, h_e, a_r, i, calculate_814_NA_DE, na_de_ok;
 
 	warnings := WhateverYouNeed["warnings"];
 	structure := WhateverYouNeed["calculations"]["structure"];	
@@ -644,30 +657,47 @@ EC5_814 := proc()
 	for part in {"1", "2"} do
 		
 		if structure["connection"][cat("connection", part)] = "Timber" then
-			
-			alphaBeam := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("graindirection", part)]);
-			alpha := alphaForce - alphaBeam;
 
-			F_vEd := evalf(F_Ed * sin(alpha));	# force normal to graindirection
-			eta[cat("814", part)] := abs(evalf(F_vEd  / F_90Rd[part]));
+		    if assigned(h_e[part]) = false then
+        	    # splitting capacity not evaluated (alert raised in calculate_F_90R)
+            	# skip utilisation for this part
+        	else
+				alphaBeam := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("graindirection", part)]);
+				alpha := alphaForce - alphaBeam;
 
-			if ComponentExists(cat("MathContainer_F_vEd", part)) then
-				SetProperty(cat("MathContainer_F_vEd", part), 'value', round2(F_vEd, 1))
+				F_vEd := evalf(F_Ed * sin(alpha));	# force normal to graindirection
+				eta[cat("814", part)] := abs(evalf(F_vEd  / F_90Rd[part]));
+
+				if ComponentExists(cat("MathContainer_F_vEd", part)) then
+					SetProperty(cat("MathContainer_F_vEd", part), 'value', round2(F_vEd, 1))
+				end if;
+
+				# if ComponentExists(cat("TextArea_eta814", part)) then
+				#	SetProperty(cat("TextArea_eta814", part), 'value', round2(eta[part], 2))
+				# end if;
+
 			end if;
-
-			# if ComponentExists(cat("TextArea_eta814", part)) then
-			#	SetProperty(cat("TextArea_eta814", part), 'value', round2(eta[part], 2))
-			# end if;
-			
 		end if;		
-		
+
 	end do;
 
 	# check according to german EC5_814_NA_DE
 	calculate_814_NA_DE := WhateverYouNeed["calculations"]["activesettings"]["calculate_814_NA_DE"];
+
 	if calculate_814_NA_DE = "true" then
-		
-		eta_814_NA_DE, usedcode_NA_DE, comments_NA_DE := EC5_814_NA_DE(h_e, a_r);
+
+		na_de_ok := true;
+		for part in {"1", "2"} do
+			if structure["connection"][cat("connection", part)] = "Timber" and assigned(h_e[part]) = false then
+				na_de_ok := false
+			end if
+		end do;
+
+		if na_de_ok then
+			eta_814_NA_DE, usedcode_NA_DE, comments_NA_DE := EC5_814_NA_DE(h_e, a_r)
+		else
+			eta_814_NA_DE[0] := 0		# splitting values missing, see alert
+		end if;
 		
 	else
 		
@@ -687,6 +717,10 @@ EC5_814 := proc()
 				warnings[i] := evaln(warnings[i])	# remove entry	
 			end if;
 		end do;
+	end if;
+
+	if numelems([entries(eta)]) = 0 then
+		eta[cat("814", "1")] := 0		# nothing evaluated; keep downstream max() happy
 	end if;
 
 	usedcode := "8.1.4";
