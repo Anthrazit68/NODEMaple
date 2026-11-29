@@ -9,7 +9,11 @@
 # https://www.gnu.org/licenses/gpl-3.0.txt
 
 """
-NODEMaple Beam Design Runner (block components edition)
+NODEMaple_TimberDesignCheck (block components edition)
+
+Executes the NS-EN 1995-1-1 section 6 ULS check for timber members:
+The EC5_6 dispatch covers tension, compression, bending, shear, torsion 
+and special construction types (6.4).
 
 Consumes one JSON per worksheet input block (see
 "NODEMaple Timber ULS.pdf" for the block definitions):
@@ -70,9 +74,15 @@ Input:
   tapered_curved    : JSON from NODEMaple_TaperedCurved (optional, 6.4)
   end_notch         : JSON from NODEMaple_EndNotch (optional, 6.5.2)
   xml_path          : target .xml file for the NODEMaple export
-                      (mandatory when run=True)
-  overwrite         : True -> delete existing xml_path before export
-                      (prevents a stale file surviving a failed run)
+                      (mandatory when run=True and write_file=True;
+                      ignored when write_file=False)
+  write_file        : True -> export the .xml file to xml_path at the
+                      end of a successful run, overwriting an
+                      existing file with the same name.  An existing
+                      file is deleted BEFORE the run starts, so a
+                      failed run cannot leave a stale file behind.
+                      False -> no XML export at all (the calculation
+                      and its outputs run as usual).
   run               : True -> execute (spawn cmaple, calculate, export);
                       False -> dry run: validate and echo inputs in
                       debug without spawning Maple
@@ -94,6 +104,7 @@ Output:
   governing_loadcase : name of the governing loadcase
   governing_code     : code of the governing case's governing check
   saved              : True if the XML file was written
+                       (always False when write_file=False)
   error              : first ERR| message of the run, or None
   debug              : header (inputs, blocks in use/on defaults,
                        parsed record counts, force echoes) followed
@@ -327,7 +338,7 @@ for item in _flatten(loadcases):
     cases.append((str(r.get("name", "LC")).strip() or "LC", vals))
 
 xml_path = "" if xml_path is None else str(xml_path).strip()
-overwrite = bool(overwrite)
+write_file = bool(write_file)
 run = bool(run)
 
 # ---------------------------------------------------------------------------
@@ -358,8 +369,8 @@ def _validate():
     if not cases:
         msgs.append("loadcases: none - connect at least one "
                     "NODEMaple_LoadDefinition")
-    if not xml_path:
-        msgs.append("xml_path missing")
+    if write_file and not xml_path:
+        msgs.append("xml_path missing (required because write_file=True)")
     # 6.1.5 support check needs real bearing geometry: refuse to run
     # it on the Limtreboka placeholder defaults. Trigger condition is
     # the library's own dispatch condition (alpha = 90 deg, F_xd <= 0),
@@ -388,7 +399,7 @@ def _validate():
     # any loadcase dispatches into 6.3 territory (any moment, or
     # compressive axial force) without the buckling block.
     def _needs_buckling(v):
-        # F_xd <= 0, not < 0: with F_xd = 0 the runner's dispatch
+        # F_xd <= 0, not < 0: with F_xd = 0 the library's dispatch
         # routes through EC5_63 (combined checks) as well - confirmed
         # empirically 2026-11-26, pure-shear loadcase died at
         # "EC5_63, division by zero" with lengths 0. Pure tension
@@ -431,13 +442,13 @@ if not run:
     error = "DRY RUN (run=False)" if not problems else "; ".join(problems)
     debug = ("DRY RUN - inputs parsed:\n"
              "material : %s\nsection  : %s\n"
-             "loadcases: %s\nxml_path : %s\n"
+             "loadcases: %s\nxml_path : %s (write_file=%s)\n"
              "h_load_area: %s\n"
              "blocks in use     : %s\n"
              "blocks on defaults: %s\nproblems : %s\n"
              % (material_name, section_name,
                 ", ".join("%s %s" % (n, v) for n, v in cases),
-                xml_path,
+                xml_path or "<none>", write_file,
                 ac_h if ac_h > 0 else "default (section h)",
                 ", ".join([s for s in (src_buckling, src_615,
                                        "h_load_area" if ac_h > 0 else "",
@@ -449,13 +460,13 @@ else:
     if problems:
         raise ValueError("; ".join(problems))
 
-    if xml_path and overwrite and os.path.exists(xml_path):
+    # write_file=True: delete an existing target BEFORE the run, so a
+    # failed run cannot leave a stale file behind that looks current.
+    if write_file and xml_path and os.path.exists(xml_path):
         try:
             os.remove(xml_path)
         except OSError:
             pass
-
-    fwd_xml_path = xml_path.replace("\\", "/")
 
     # -----------------------------------------------------------------------
     # Maple script assembly - CONCATENATION ONLY inside A(...) lines
@@ -675,7 +686,7 @@ else:
     A('    WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false:')
     A('end try:')
     A('')
-    A('# --- governing loadcase active, save to XML ----------------------------')
+    A('# --- governing loadcase active ----------------------------------------')
     A('if maxlc <> "" then')
     A('    WhateverYouNeed["calculations"]["activesettings"]'
       '["activeloadcase"] := maxlc:')
@@ -685,15 +696,22 @@ else:
     A('printf("REC|summary|governingcode|%s\\n", maxcode):')
     A('printf("REC|summary|governingdescription|%s\\n", maxdesc):')
     A('printf("REC|summary|failed|%d\\n", failedcount):')
-    A('if maxlc <> "" then')
-    A('    try')
-    A('        NODEXML:-XMLFileInOut("export", WhateverYouNeed, "' +
-      mstr(fwd_xml_path) + '"):')
-    A('        printf("REC|saved|text|%s\\n", "' + mstr(fwd_xml_path) + '"):')
-    A('    catch:')
-    A('        printf("ERR|XML export failed: %a\\n", [lastexception]):')
-    A('    end try:')
-    A('end if:')
+
+    if write_file:
+        fwd_xml_path = xml_path.replace("\\", "/")
+        A('# --- save to XML (write_file=True) ------------------------------------')
+        A('if maxlc <> "" then')
+        A('    try')
+        A('        NODEXML:-XMLFileInOut("export", WhateverYouNeed, "' +
+          mstr(fwd_xml_path) + '"):')
+        A('        printf("REC|saved|text|%s\\n", "' + mstr(fwd_xml_path) + '"):')
+        A('    catch:')
+        A('        printf("ERR|XML export failed: %a\\n", [lastexception]):')
+        A('    end try:')
+        A('end if:')
+    else:
+        A('# --- XML export suppressed (write_file=False) --------------------------')
+
     A('quit:')
     script = "\n".join(L) + "\n"
     raw = run_maple_script(script)
@@ -805,13 +823,13 @@ else:
     error = err
 
     debug = ("material : %s\nsection  : %s\n"
-             "loadcases: %s\nxml_path : %s\n"
+             "loadcases: %s\nxml_path : %s (write_file=%s)\n"
              "h_load_area: %s\n"
              "structure blocks in use     : %s\n"
              "structure blocks on defaults: %s\n"
              "parsed %d loadcase results, %d check records\n"
              % (material_name, section_name, ", ".join(loadcase_list),
-                xml_path,
+                xml_path or "<none>", write_file,
                 ac_h if ac_h > 0 else "default (section h)",
                 ", ".join(blk_echo.get(k, "?")
                           for k in ("code_64", "buckling", "code_615",

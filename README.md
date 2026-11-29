@@ -32,9 +32,11 @@ NODE rådgivende ingeniører AS does neither own this software nor is legally re
 - A valid license of Rhino (https://www.rhino3d.com) and Grasshopper is required to run Grasshopper components (in addition to a valid Maple license).
 - It is recommended to set the system variable **MAPLE = C:\Program Files\Maple 2026** (Linux see Maple help file). Alternatively set canvas input "maple_version".
 - Copy NODEMaple\Grasshopper\userobjects folder to UserObjects folder (File - Special Folders - User Object folder)
-- Start Rhino and Grasshopper, open file "NODEMaple Grasshopper.gh" in /example folder
-- Enable canvas to the right of "Materials" to check connection to Maple
-- Check that Maple has valid license
+- It is recommended to open and go through the 2 delivered example files. Start Rhino and Grasshopper, and open them in the /Grasshopper/examples folder.
+  - "NODEMaple Properties.gh": material and section properties for timber, steel and concrete material
+  - "NODEMaple Timberdesign.gh": structural timber design according to EC5, norwegian NA
+- Enable canvas to check connection to Maple
+- In case of non-functionality check that Maple has valid license
 
 # Usage
 - After installation of the library, the desired Maple workbooks can be opened and run. Check also information on the opening pages of the specific workbooks.
