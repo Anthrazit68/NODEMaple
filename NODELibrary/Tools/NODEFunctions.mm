@@ -19,7 +19,7 @@ NODEFunctions := module()
 	option package;
 	uses Units[Simple], DocumentTools;
 	
-	export Alert, CalculateAllLoadcases, ComponentExists, ConvertUnitfree, disableTextAreaEtaMax, ExcelFileInOut, HighlightResults, isNumericVariable, isNumericValue,
+	export Alert, CalculateAllLoadcases, ComponentExists, ConvertUnitfree, disableTextAreaEtaMax, ExcelFileInOut, HighlightResults, IsHeadless, isNumericVariable, isNumericValue,
 			LibInitCommon, MASTERALARM, Materials, MaterialChanged, maxIndexTable, ModifyComboVariables, ModifyLoadcases, PrintAlert, ProcessLoadcasesFromFile, ReadComponentsCommon,
 			ReadComponentsCommon_TimberGUI, ResetComponent, ResetWarnings, Restoresettings, round2, SectionChanged, SetComboBoxValues, Storesettings, SetVisibilityTextAreaLoads,
 			SortStructuralnames, StoredsettingsToComponents, SyncSliderWithTextArea, WriteLoadsToDocument, Segment2Arrow, Write_eta, Write_eta2, WriteValueToComponent;
@@ -53,12 +53,26 @@ NODEFunctions := module()
 			opts := "CRITICAL ERROR"
 		end if;
 
+		# HEADLESS MODE: never render a dialog. Maplets popups DO render
+		# from cmaple on this setup (A_622 incident, 2026-11-25) - every
+		# popup is a live hang risk for pipe-connected runs. Level 1 is
+		# popup-only (no recording), so nothing is lost by returning
+		# early; levels > 1 and < 0 fall through to the recording block
+		# below so MASTERALARM/warnings propagation stays intact.
+		if NODEFunctions:-IsHeadless() and level > 0 then
+			return
+		end if;
+
 		warnings_ := convert(WhateverYouNeed["warnings"], set);
 
 		if level > 0 and member(cat(opts,": ", msg), warnings_) = false then
-			Maplets[Examples]:-Alert(msg, 'title'=opts);		# Alert pop up
+			try
+				Maplets[Examples]:-Alert(msg, 'title'=opts);   # Alert pop up
+			catch:
+				NULL;   # headless cmaple: no GUI, pop up not possible
+			end try;
 		end if;
-
+		
 		if level > 1 or level < 0 then
 			# only if warning is new, take it into account		
 			if member(cat(opts,": ", msg), warnings_) = false then
@@ -415,13 +429,16 @@ NODEFunctions := module()
 		description "Check if Maple component exists";
 		try
 			DocumentTools:-GetProperty(EC, ':-visible');
-			# GetProperty(EC, ':-visible');
 			true;
-		catch "Attempted to retrieve property of unknown component":
+		catch "Attempted to retrieve property of unknown component",
+			"DocumentTools is not supported in this interface":
+			# second message: headless cmaple has no document, so no components
 			false;
 		catch:
-			Alert("Unknown error in ComponentExists", table(), 5);
-			DEBUG();	
+			# headless: any other DocumentTools failure also means "no component".
+			# NOTE: in a worksheet this masks unexpected errors; set a breakpoint
+			# here while debugging GUI sheets if a guard misbehaves.
+			false;
 		end try;
 	end proc:
 
@@ -695,7 +712,9 @@ NODEFunctions := module()
 		return filename
 	end proc:
 
+
 	HighlightResults := proc(var, action::string)
+		global WhateverYouNeed;
 		description "Highlite detailed results";
 		local dummy, i, fillcolor;
 
@@ -716,7 +735,7 @@ NODEFunctions := module()
 						elif ComponentExists(cat("MathContainer_", i)) then
 							SetProperty(cat("MathContainer_", i), 'fillcolor', fillcolor);			
 						else
-							Alert(cat("Component not found for ", i), table(), 1)				
+           					Alert(cat("Component not found for ", i), table(), 1)
 						end if;		
 					end do;	
 				else
@@ -732,7 +751,7 @@ NODEFunctions := module()
 				elif ComponentExists(cat("MathContainer_", i)) then
 					SetProperty(cat("MathContainer_", i), 'fillcolor', fillcolor);			
 				else
-					Alert(cat("Component not found for ", i), table(), 1)				
+					Alert(cat("Component not found for ", i), table(), 1)
 				end if;		
 			end do;
 
@@ -740,6 +759,23 @@ NODEFunctions := module()
 			Alert(cat("Variable ", var, ", type ", whattype(var), " not defined"), table(), 1)				
 		end if;
 
+	end proc:
+
+
+	# true when the session runs without GUI (suppress_gui set by the
+	# caller - Grasshopper bridge, scripts). Tolerates uninitialized
+	# globals; evalb prevents "cannot determine true or false" when the
+	# stored value is anything but the boolean true.
+	IsHeadless := proc()
+		description "true when the session has no GUI";
+		global WhateverYouNeed;
+		if type(WhateverYouNeed, 'table')
+		and type(WhateverYouNeed["calculations"], 'table')
+		and assigned(WhateverYouNeed["calculations"]["suppress_gui"])
+		and evalb(WhateverYouNeed["calculations"]["suppress_gui"] = true) then
+			return true;
+		end if;
+		return false;
 	end proc:
 
 
@@ -1807,6 +1843,7 @@ NODEFunctions := module()
 
 
 	ResetComponent := proc(var::set)
+		global WhateverYouNeed;
 		description "Delete results in combobox";
 		local i;
 
@@ -1819,7 +1856,7 @@ NODEFunctions := module()
 			elif ComponentExists(cat("CheckBox_", i)) then
 				# no action
 			else
-				Alert(cat("Component not found for ", i), table(), 1)
+           		Alert(cat("Component not found for ", i), table(), 1)
 			end if;
 		end do;
 	end proc:
