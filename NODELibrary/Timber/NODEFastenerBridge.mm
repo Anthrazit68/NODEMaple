@@ -1,5 +1,5 @@
 # ============================================================================
-# Timber Fastener Design - Maple-side bridge (Revision 7)
+# Timber Fastener Design - Maple-side bridge (Revision 11)
 # ============================================================================
 # Architecture: the bridge NEVER calls sheet internals directly and NEVER
 # registers its own handlers. It operates on the already-open EC5-8 sheet,
@@ -29,6 +29,39 @@
 #    different thing and unrelated to the combo value).
 #   GH sends the compact form "ft,0,d" / "fc,0,d"; the bridge translates.
 #
+# INIT GUARD + HOOK GUARD (Rev 8/9):
+#   - File check uses FileTools[Exists].
+#   - UNWIRED HOOKS FAIL LOUDLY (an unassigned proc name called in Maple
+#     returns UNEVALUATED - a silent no-op, the failure mode found during
+#     the first import tests).
+#
+# IMPORT WIRING (Rev 10, CORRECTED in Rev 11):
+#   The sheet's import is  NODEXML:-XMLFileInOut("import", WhateverYouNeed)
+#   with the headless filename as a THIRD argument. Rev 11 corrections
+#   after reading XMLFileInOut's source:
+#   1. XMLFileInOut itself runs the WHOLE post-import chain:
+#        NODEDocumentCommon:-Reset()              (fires resetProc)
+#        XMLImport(items, WhateverYouNeed)        (dialog lives here!)
+#        runAfterXMLImport(...)                   (xmlProc + restoreProc +
+#                                                MainCommon("all"))
+#      => the bridge must NOT call runAfterXMLImportLocal /
+#         RunAfterRestoresettings_EC5_8 explicitly (Rev 10 did - that
+#         would run the restore path twice).
+#   2. XMLFileInOut's import branch does NOT pass `filename` to XMLImport
+#      yet - REQUIRED PATCH in NODEXML.mm:
+#        elif action = "import" then
+#            NODEDocumentCommon:-Reset();
+#            successful := XMLImport(items, WhateverYouNeed, filename);
+#            runAfterXMLImport(successful, WhateverYouNeed);
+#      plus the matching guard inside XMLImport: use `filename` instead of
+#      DocumentTools:-FileDialog when it is non-empty. (The export branch
+#      already passes filename to XMLWrite - that is why November's
+#      headless EXPORT worked while import popped a dialog.)
+#   3. GUI ENABLED DURING IMPORT: suppress_gui = false while
+#      XMLFileInOut runs (the sheet is open; the registered handlers must
+#      populate activesettings through the sheet's own machinery).
+#      Calculation suppression starts only afterwards.
+#
 # Preconditions:
 #   - the EC5-8 sheet is open in the session (its startup code has run and
 #     RegisterHandlers has fired) BEFORE GH_FastenerInit is called
@@ -45,7 +78,7 @@ NODEFastenerBridge := module()
 
 	local AssignPlainConnection, AssignPlainMembers, AssignPlainFastener,
 	      AssignPlainAddons, AssignPlainPatterns, SetNeutralGraphicsAttributes,
-	      SetNetSectionCombos, CheckValueToSheetString;
+	      SetNetSectionCombos, CheckValueToSheetString, RequireAssigned;
 
 	# --------------------------------------------------------------------------
 	# GH sends "ft,0,d" / "fc,0,d" (compact form). The sheet's ComboBox
@@ -59,22 +92,51 @@ NODEFastenerBridge := module()
 	end proc:
 
 	# --------------------------------------------------------------------------
+	# HOOK GUARD: an unassigned procedure name called in Maple returns
+	# UNEVALUATED - a silent no-op, the failure mode found during the
+	# first C1 import test (import "succeeded", state stayed unchanged).
+	# --------------------------------------------------------------------------
+	RequireAssigned := proc(hookname::string)
+		if not assigned(parse(hookname)) then
+			error "HOOK %1 is not wired yet: the call would return unevaluated "
+			      "(silent no-op). Wire the real sheet procedure first.",
+			      hookname;
+		end if;
+	end proc:
+
+	# --------------------------------------------------------------------------
 	# Phase 0: load the calculation template INTO the open sheet.
+	# IMPORT ONLY - recalculation is phase 2's job.
+	#
+	# XMLFileInOut runs the whole chain itself (Reset -> XMLImport ->
+	# runAfterXMLImport incl. xmlProc/restoreProc/MainCommon("all")), so the
+	# bridge adds NOTHING beyond the call. Requires the NODEXML import-branch
+	# patch (see header note 2) so the filename reaches XMLImport instead of
+	# the dialog.
 	# --------------------------------------------------------------------------
 	GH_FastenerInit := proc(xmlPath::string)
 		global suppress_gui;
 
-		suppress_gui := true;      # ComponentExists guards then answer
-		                           # false cleanly; SetProperty /
-		                           # PrintAlert / HighlightResults inert
+		# --- FAIL LOUDLY on a missing template ------------------------------
+		if not FileTools[Exists](xmlPath) then
+			error "XML template not found: %1 - check the path (and note: "
+			      "templates are Maple sheet EXPORTS via XMLFileInOut"
+			      "(\"export\",...), not hand-written files)", xmlPath;
+		end if;
 
-		# HOOK: the same template reader the sheet uses (XMLFileInOut import
-		# path), wired through the registered xmlProc:
-		#   NODEDocumentCommon:-... XML import with
-		#   NODETimberGUI:-runAfterXMLImportLocal
-		# then the restore path:
-		#   NODETimberGUI:-RunAfterRestoresettings_EC5_8
-		ReadCalculationTemplate(xmlPath, "NS-EN 1995-1-1, Section 8: Fasteners");
+		# GUI path ENABLED for import: the sheet is open; the registered
+		# handlers must run through the sheet's own machinery.
+		suppress_gui := false;
+
+		# The sheet's import, headless (filename supplied -> no dialog):
+		# Reset + XMLImport + runAfterXMLImport all fire inside, exactly
+		# as in the interactive open-file flow.
+		use DocumentTools in
+			NODEXML:-XMLFileInOut("import", WhateverYouNeed, xmlPath);
+		end use;
+
+		# calculation suppression starts only now
+		suppress_gui := true;
 
 		return true;
 	end proc:
@@ -227,6 +289,7 @@ NODEFastenerBridge := module()
 			# destination (results table / eta store), sorted by
 			# (eta desc, code asc) - the same deterministic ordering the ULS
 			# runner relies on. Strip Maple quoting on codes.
+			RequireAssigned("CollectEtaAndCodes");
 			etas := CollectEtaAndCodes();
 
 			results := [op(results), etas];
@@ -269,6 +332,7 @@ NODEFastenerBridge := module()
 		# (steel side: activematerialsteel / activesectionsteel, cf. C4)
 		# Reuse whatever the ULS check already uses for string composition,
 		# extended with the bout1 "(t)" infix and the steel attributes.
+		RequireAssigned("RegisterMembers_EC5_8");
 		RegisterMembers_EC5_8(members, env, WhateverYouNeed);
 	end proc:
 
@@ -345,6 +409,7 @@ NODEFastenerBridge := module()
 		# Tekla-notation strings pass through unparsed (sheet-side parser).
 		# Node rebuild happens in ReadComponentsSpecific_EC5_8 via
 		# NODEFastenerPattern:-ModifyFastenerPattern.
+		RequireAssigned("BuildFastenerPatterns_EC5_8");
 		BuildFastenerPatterns_EC5_8(patterns, WhateverYouNeed);
 	end proc:
 
