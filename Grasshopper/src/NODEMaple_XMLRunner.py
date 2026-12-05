@@ -14,10 +14,7 @@
 #   calculationtype  : text,    item access   - "" (default) = use the
 #                        file's single calculation type (auto);
 #                        a REGISTRY key = select that type when the file
-#                        holds several calculation positions (the type
-#                        is threaded through to XMLImport's position
-#                        selection); mandatory input only in the sense
-#                        that a MULTI-position file without it is refused
+#                        holds several calculation positions
 #   loadcase_filter   : text,    item access   - "" = run all loadcases
 #                        in the file; else comma-separated loadcase
 #                        names to run (subset)
@@ -40,27 +37,49 @@
 #   governing_code     : code of the governing case's governing check
 #   error              : first ERR| message of the run, or None
 #   debug              : header (inputs, parsed record counts) followed
-#                         by the raw Maple output
+#                         by the raw Maple output (incl. DBG|typeof
+#                         parse-quality lines)
+#
+# ARCHITECTURE - no loadvariables knowledge in this file:
+#   XMLRead decides per field whether to eval(parse(...)) the attribute
+#   text into a numeric-with-unit value, or keep it a string, via
+#   isNumericVariable(name, WhateverYouNeed), which consults the
+#   loadvariables set. That set is OWNED BY THE SHEETS:
+#     - LibInitCommon          : common base (contents TBD - verify)
+#     - InitSpecific_EC5_8     : unions {"f_814"} (+ whatever the base
+#                                lacks - TO VERIFY for the force names)
+#     - InitSpecific_EC5_6     : gets the beam list added (mirroring
+#                                the EC5-8 union pattern) - root cause
+#                                of the Limtreboka string-parse failure
+#   This runner contains NO field list. It verifies the set exists
+#   after init (loud error if not) and, after import, tripwires on any
+#   loadcase field that is STILL a string but looks numeric (leading
+#   digit/sign) - the exact observed failure shape ("0",
+#   "76*Units:-Unit(kN)") - while tolerating legitimate "false" and
+#   name strings. The tripwire is pattern-based, so it cannot drift
+#   from the sheets' lists.
 #
 # Calculation-type differences are confined to the REGISTRY below:
 #   init proc, post-import hook, main dispatch call, eta results table.
-# Everything else (transport, import, loop, REC protocol, parsing,
-# output trees) is type-independent.
 #
 # Supported types (REGISTRY):
-#   - NS-EN 1995-1-1, Section 6: ULS .............. proven pieces, test now
-#   - NS-EN 1995-1-1, Section 8: Fasteners ........ EXPERIMENTAL: needs the
-#     EC5-8 headless audit first (ReadComponentsSpecific_EC5_8 GUI reads,
-#     EC5_62net unguarded GetProperty) - geometry rebuild after import is
-#     NOT wired yet; the import + dispatch entry points are.
+#   - NS-EN 1995-1-1, Section 6: ULS .............. retest against the
+#     interactive Limtreboka baseline (Moment/Shear/Support) AFTER the
+#     InitSpecific_EC5_6 loadvariables addition
+#   - NS-EN 1995-1-1, Section 8: Fasteners ........ dispatch action fixed
+#     ("calculation" per loadcase, batch gate FALSE); post-import geometry
+#     audit (ReadComponentsSpecific_EC5_8 GUI reads, EC5_62net unguarded
+#     GetProperty) still pending - treat results as EXPERIMENTAL until
+#     compared against the interactive baseline (C1: max 1.8115, 62net
+#     1.5291, governing loadcase 13).
 #
 # Known limitations (inherited, documented):
 #   - Multi-position files: the calculationtype input selects the type,
 #     but XMLRead's position CHOOSER only appears when one TYPE holds
 #     several positions - those files are refused until a positionnumber
 #     argument is threaded through the import chain.
-#   - Imported loadcases carry "false" for unset fields; the force echo
-#     is try-wrapped.
+#   - Imported loadcases carry "false" for unset Gk/Qk fields (by
+#     design: XMLRead converts parsed false -> "false").
 #   - Loadcase order: Maple table indices are unordered -> sorted
 #     alphabetically; actual order reported via REC|lcorder.
 # ============================================================================
@@ -129,11 +148,17 @@ def mstr(s):
 # Per-calculation-type registry
 # ---------------------------------------------------------------------------
 # calctype : (InitProc, hook, dispatch, eta table, flag)
-#   init_proc - sheet-specific skeleton init, called after LibInitCommon
+#   init_proc - sheet-specific skeleton init, after LibInitCommon. This
+#               is ALSO where the sheet populates loadvariables (its
+#               own single source of truth); the runner only checks.
 #   hook      - generated Maple lines AFTER import, BEFORE the loop
-#   dispatch   - the per-loadcase main call (lcname in scope)
-#   eta_table - where the dispatch writes per-check etas; table INDICES
-#               are the check codes, "max" is the maximum
+#   dispatch  - per-loadcase main call (lcname in scope). "calculation"
+#               = full single-loadcase run; "CalculateAllLoadcases" =
+#               batch with geometry gate ON (beam sheet only - EC5-8
+#               batch mode skips distance-table population, the
+#               28-Nov failure mode)
+#   eta_table - where the dispatch writes per-check etas; table
+#               INDICES are the check codes, "max" is the maximum
 #               (beam: results["eta"]; fastener: results["etamax"])
 #   flag_true - whether the dispatch wants calculatingAllLoadcases=true
 # ---------------------------------------------------------------------------
@@ -171,11 +196,13 @@ REGISTRY = {
             "# CalculateForcesInConnection, ModifyFastenerPattern).",
             "# Headless: those routines' GUI reads must be guarded. Until",
             "# audited, this hook is intentionally EMPTY - the dispatch below",
-            "# will still run, but distance-table-dependent checks (F_90R,",
-            "# 62net bolt columns) may read stale/empty tables. Results from",
-            "# this type are EXPERIMENTAL until the audit is done.",
+            "# runs the full single-loadcase path (action = \"calculation\",",
+            "# batch gate FALSE), but distance-table-dependent checks (F_90R,",
+            "# 62net bolt columns) depend on ReadComponentsSpecific behaving",
+            "# headlessly. Results from this type are EXPERIMENTAL until",
+            "# compared against the interactive baseline.",
         ],
-        "dispatch": 'NODETimberGUI:-Main_EC5_8():',
+        "dispatch": 'NODETimberGUI:-Main_EC5_8("calculation"):',
         "eta_table": 'WhateverYouNeed["results"]["etamax"]',
         "flag_true": False,
     },
@@ -208,8 +235,6 @@ def count_positions(path, calctype):
             txt = fh.read()
     except OSError:
         return -1
-    # strip the outer type repetition: count inner positionnumber attrs
-    # following the type attribute of interest
     pat = re.compile(
         r'calculationtype\s*=\s*[\'"]%s[\'"][^>]*?positionnumber'
         % re.escape(calctype), re.S)
@@ -312,6 +337,7 @@ else:
     A('interface(prettyprint=0):')
     A('with(Units[Simple]):')
     A('WhateverYouNeed := table():')
+    A('WhateverYouNeed["headless"] := true:')
     A('NODEFunctions:-LibInitCommon(WhateverYouNeed, "' +
       mstr(calctype) + '"):')
     A('if not assigned(WhateverYouNeed["warnings"]) then')
@@ -321,6 +347,22 @@ else:
     A(reg["init_proc"] + ':')
     A('WhateverYouNeed["calculations"]["suppress_gui"] := true:')
     A('WhateverYouNeed["material"] := "timber":')
+    A('')
+    A('# --- loadvariables sanity check (owner: InitSpecific) --------------')
+    A('# The loadvariables set is the sheet\'s own knowledge (LibInitCommon')
+    A('# base + per-sheet union in InitSpecific). This runner duplicates')
+    A('# NOTHING - it only verifies the set exists before the import,')
+    A('# because XMLRead/isNumericVariable consults it per attribute.')
+    A('if not assigned(WhateverYouNeed["calculations"]["loadvariables"]) then')
+    A('    printf("ERR|loadvariables missing after init - populate it in '
+      'InitSpecific (mirror the EC5-8 union pattern)\\n"): quit:')
+    A('elif nops(WhateverYouNeed["calculations"]["loadvariables"]) = 0 then')
+    A('    printf("ERR|loadvariables empty after init - populate it in '
+      'InitSpecific (mirror the EC5-8 union pattern)\\n"): quit:')
+    A('end if:')
+    A('printf("REC|lv|text|%s\\n", '
+      'StringTools:-Join(sort(convert('
+      'WhateverYouNeed["calculations"]["loadvariables"], list)), ",")):')
     A('')
     A('# --- import the template (headless: filename supplied) -------------')
     A('storeitems := {}:')
@@ -342,6 +384,32 @@ else:
     A('end try:')
     A('if tpl_ok = false then')
     A('    printf("ERR|template import unsuccessful\\n"): quit:')
+    A('end if:')
+    A('')
+    A('# --- parse-quality diagnostic + tripwire (generic, no field names) --')
+    A('# Prints the Maple type of every field of the first loadcase into')
+    A('# debug (DBG|typeof), then FAILS LOUDLY if any loadcase field is')
+    A('# still a string that looks numeric (leading digit/sign) - the')
+    A('# observed failure shape ("0", "76*Units:-Unit(kN)") - while')
+    A('# tolerating legitimate "false" and text values.')
+    A('lc0 := sort([indices(WhateverYouNeed["calculations"]["loadcases"], '
+      '\'nolist\')])[1]:')
+    A('f0 := WhateverYouNeed["calculations"]["loadcases"][lc0]:')
+    A('unparsed := 0:')
+    A('for kk in [indices(f0)] do')
+    A('    printf("DBG|typeof|%a|%a\\n", op(kk), whattype(f0[op(kk)])):')
+    A('    if type(f0[op(kk)], string) then')
+    A('        vv := f0[op(kk)]:')
+    A('        if StringTools:-RegMatch("^[ ]*[-+]?[0-9.]", vv) then')
+    A('            printf("ERR|unparsedfield|%a|%s\\n", op(kk), vv):')
+    A('            unparsed := unparsed + 1:')
+    A('        end if:')
+    A('    end if:')
+    A('end do:')
+    A('if unparsed > 0 then')
+    A('    printf("ERR|%d loadcase field(s) imported as unparsed numeric '
+      'strings - loadvariables is missing these names (fix in '
+      'InitSpecific)\\n", unparsed): quit:')
     A('end if:')
     A('')
 
@@ -383,7 +451,7 @@ else:
     A('                    printf("REC|eta|%s|%s|%a\\n", lcname, op(k), '
       'evalf(etatab[op(k)])):')
     A('                    if thiscode = "" or evalf(etatab[op(k)]) > '
-      'evalf(etatab[thiscode]) then')
+                      'evalf(etatab[thiscode]) then')
     A('                        thiscode := op(k):')
     A('                    end if:')
     A('                end if:')

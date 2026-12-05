@@ -894,14 +894,21 @@ NODEFunctions := module()
 		var_loadvariables := {"alpha", "F_axGk", "F_axQk", "F_xGk", "F_xQk", "F_hGk", "F_hQk", "F_vGk", "F_vQk", "V_zGk", "V_zQk", "V_yGk", "V_yQk", "M_yGk", "M_yQk", "M_zGk", "M_zQk", "M_tGk", "M_tQk",
 								"F_axd", "F_xd", "F_hd", "F_vd", "V_yd", "V_zd", "M_yd", "M_zd", "M_td", "loadcenter_x", "loadcenter_y"};
 		
-		for i in var_loadvariables do
+		# loadvariables, based on existence of Components; headless mode
+		# (no GUI): take the full list - the detection loop would find no
+		# components and leave the set empty, and XMLRead/isNumericVariable
+		# would then import every loadcase field as an unparsed string.
+		if assigned(WhateverYouNeed["headless"]) and WhateverYouNeed["headless"] = true then
+			loadvariables := var_loadvariables;
+		else
+			loadvariables := {};
+			for i in var_loadvariables do
+				if ComponentExists(cat("TextArea_", i)) or ComponentExists(cat("Slider_", i)) or ComponentExists(cat("ComboBox_", i)) then
+					loadvariables := loadvariables union {i};
+				end if;
+			end do;
+		end if;
 
-			if ComponentExists(cat("TextArea_", i)) or ComponentExists(cat("Slider_", i)) or ComponentExists(cat("ComboBox_", i)) then
-				loadvariables := loadvariables union {i};
-			end if;
-
-		end do;
-		
 		# clear warnings Textfield
 		Alert("", warnings, 0);		# NODEFunction: message, warnings, level
 
