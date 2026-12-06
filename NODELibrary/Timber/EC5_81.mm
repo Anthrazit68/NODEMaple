@@ -818,7 +818,7 @@ EC5_62net := proc()
 	local structure, sectiondataAll, d, bout1, Anet, part, eqnumberOfLayers, numberOfBolts, alphaBeam, activeloadcase, F_hd, F_vd, F_Ed, F_xEd, alphaForce,
 		alpha, eta, f_t0d, usedcode, comments, fastener, intPointL, intPointR, fastenerPointlist, b, h, distance, yi, ind, I_d, I_d_part, Inet, FastenerGroup,
 		eta_F, eta_M, M_yd1, f_c0d, kh, sigma_t0d, sigma_c0d, sigma_md, f_md, connection, tolerance, i,
-		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes;
+		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes, checkvalue;
 
 	structure := WhateverYouNeed["calculations"]["structure"];
 	fastener := structure["fastener"];
@@ -995,7 +995,13 @@ EC5_62net := proc()
 
 		if structure["connection"][cat("connection", part)] = "Timber" then
 
-			if GetProperty(cat("ComboBox_Anet_pargrain", part), value) = "f t,0,d" then
+			if ComponentExists(cat("ComboBox_Anet_pargrain", part)) then
+				checkvalue := GetProperty(cat("ComboBox_Anet_pargrain", part), value)
+			else
+				checkvalue := "f t,0,d"    # headless default = sheet's first combo item
+			end if;
+
+			if checkvalue = "f t,0,d" then
 				f_t0d := WhateverYouNeed["materialdataAll"][part]["f_t0d"];					# section considered to be in tension
 				sigma_t0d := F_xEd / Anet[part];				
 				

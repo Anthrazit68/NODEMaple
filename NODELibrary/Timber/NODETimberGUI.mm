@@ -664,11 +664,13 @@ NODETimberGUI := module()
                 # updateComponents := false
                 
             elif action = "calculation" or calculations["autocalc"] then
-                
+
                 # when running calculation of singular loadcase, global utilization values might not be correct anymore
-                SetProperty("TextArea_etamax_max", 'enabled', "false");
-                SetProperty("TextArea_loadcaseMax", 'enabled', "false");
-                SetProperty("TextArea_warningsAll", 'enabled', "false");			
+                if calculations["suppress_gui"] = false then
+                    SetProperty("TextArea_etamax_max", 'enabled', "false");
+                    SetProperty("TextArea_loadcaseMax", 'enabled', "false");
+                    SetProperty("TextArea_warningsAll", 'enabled', "false");
+                end if;		
             
             else
 
@@ -721,11 +723,9 @@ NODETimberGUI := module()
             # check if calculateMinimumdistance should be run first, because min. a1 and a2 distance could be used when finding number of fasteners in row and column
 
             NODEFastenerPattern:-CalculateForcesInConnection(WhateverYouNeed);		# reads fastener definition and calculates points and forces
-            
-            if calculations["calculatingAllLoadcases"] = false then
-                
+                        
+            if calculations["calculatingAllLoadcases"] = false and calculations["suppress_gui"] = false then
                 NODEFastenerPattern:-PlotResults(WhateverYouNeed)
-                
             end if;
                 
             if MASTERALARM(warnings) = true then
