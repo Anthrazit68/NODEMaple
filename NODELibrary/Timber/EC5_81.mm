@@ -163,7 +163,9 @@ calculate_t_total := proc()
 		plural := "s"
 	end if;
 	dummy := cat(WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"], " shearplane", plural, ": ",SubstituteAll(dummy, "1x", ""), " = ",convert(t_total, 'unit_free'), "mm");		# trenger ikke 1x
-	SetProperty("TextArea_ConnectionBuildup", 'value', convert(dummy, string));
+	if WhateverYouNeed["calculations"]["suppress_gui"] = false then
+    	SetProperty("TextArea_ConnectionBuildup", 'value', convert(dummy, string));
+	end if;
 
 	for part in {"1", "2", "steel"} do
 		if part = "1" then

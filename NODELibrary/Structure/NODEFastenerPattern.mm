@@ -808,10 +808,7 @@ NODEFastenerPattern := module()
 
 		FastenerGroup := table();
 
-		EnableComponentsmaxF("deactivate");
-
 		# calculate forces on fasteners, get index of fastener with largest force
-
 		# fastener pattern, calculation of fastener coordinates
 		
 		layout, pointList := GetPointlist(WhateverYouNeed);	# returns list of points
@@ -1032,10 +1029,37 @@ NODEFastenerPattern := module()
 	end proc:
 
 
-	# reads fastener definitions and calculates coordinates of points
+	# ============================================================================
+	# GetPointlist - headless branch, REV 2 (type-tolerant)
+	# ============================================================================
+	# REV 2 change: the first headless run proved the imported pattern table
+	# holds MIXED types - XMLRead's isNumericVariable covers pattern
+	# attribute names, so e.g. center_x1 = '-144' arrives ALREADY PARSED as
+	# integer -144. Rev 1's unconditional parse() double-parsed and died
+	# with "parse received -144 (integer)". Rev 2 normalizes:
+	#   tonum(v) - parse if string, pass through if already numeric
+	#   tostr(v) - keep if string, convert if numeric (for layout stores,
+	#             which hold strings in the GUI branch)
+	#
+	# OPEN QUESTION (inspect before trusting grids): if isNumericVariable
+	# also covers grid_x/grid_y, then '2*60' was imported as 120 - the
+	# n*spacing notation is LOST in the table, and tostr yields "120",
+	# not "2*60". Check with the PROBE|patterns| dump:
+	#   printf("PROBE|patterns|%a\n",
+	#       eval(WhateverYouNeed["calculations"]["structure"]["FastenerPatterns"])):
+	# If grids arrive parsed, the fix is either in XMLRead's numeric list
+	# (exclude grid_* so the raw string survives) or a reconstruction rule
+	# here - decide after seeing the dump. This also affects the
+	# INTERACTIVE import path, which pushes the same parsed values back
+	# into the TextAreas.
+	#
+	# Interactive branch: byte-identical to original.
+	# ============================================================================
+
 	GetPointlist := proc(WhateverYouNeed::table)
 		description "Calculate coordinates of points";
-		local calculations, activesettings, PointList, center, grid, alpha, dia, number, i, dummy, layout, warnings;
+		local calculations, activesettings, PointList, center, grid, alpha, dia, number, i, dummy, layout, warnings,
+			fps, pat, typ, tonum, tostr;
 
 		calculations := WhateverYouNeed["calculations"];	
 		activesettings := calculations["activesettings"];	
@@ -1044,85 +1068,187 @@ NODEFastenerPattern := module()
 		PointList := [];		# list of points
 		layout := table();
 
-		layout["FastenerPatternUnits"] := GetProperty("ComboBox_FastenerPatternUnits", value);
-		layout["reactionforces"] := GetProperty("CheckBox_reactionforces", value);
-		activesettings["activeFastenerPattern"] := GetProperty("ComboBox_FastenerPatterns", value);
+		# type normalizers: the imported pattern table is MIXED -
+		# XMLRead parses attributes covered by isNumericVariable
+		# (center_x1 = -144 as integer), leaves others as strings
+		tonum := proc(v)
+			if type(v, 'string') then parse(v) else v end if
+		end proc:
+		tostr := proc(v)
+			if type(v, 'string') then v else convert(v, 'string') end if
+		end proc:
 
-		# read FastenerPatterns
-		for i from 1 to GetNumberOfFastenerDefinitions() do
+		if assigned(WhateverYouNeed["headless"]) and WhateverYouNeed["headless"] = true then
 
-			layout[cat("FastenerPatternType", i)] := GetProperty(cat("ComboBox_FastenerPatternType", i), value);
+			# ----------------------------------------------------------------
+			# HEADLESS: pattern definitions from the imported structure table
+			# ----------------------------------------------------------------
+			fps := calculations["structure"]["FastenerPatterns"];
+			if not assigned(fps[activesettings["activeFastenerPattern"]]) then
+				Alert(cat("Headless: active pattern <", activesettings["activeFastenerPattern"],
+					"> not found in structure FastenerPatterns"), warnings, 4);
+				return layout, PointList
+			end if;
+			pat := fps[activesettings["activeFastenerPattern"]];
 
-			# we do allow for mixed definitions now, so need to reset things after each run
-			center := [];
-			grid := [];
-			alpha := [];
-			dia := [];
-			number := [];
+			layout["FastenerPatternUnits"] := tostr(pat["FastenerPatternUnits"]);
+			layout["reactionforces"] := tostr(pat["reactionforces"]);
+			layout["FastenerPatternCoordinates"] := tostr(pat["FastenerPatternCoordinates"]);
 
-			if GetProperty(cat("ComboBox_FastenerPatternType", i), 'enabled') = "true" then		# should always be true now
-							
-				if layout[cat("FastenerPatternType", i)] = "grid" then
+			for i from 1 while assigned(pat[cat("FastenerPatternType", i)]) do
+				typ := tostr(pat[cat("FastenerPatternType", i)]);
 
-					dummy := [parse(GetProperty(cat("TextArea_center_x", i), value)), parse(GetProperty(cat("TextArea_center_y", i), value))];
-					layout[cat("center_x",i)] := GetProperty(cat("TextArea_center_x", i), value);
-					layout[cat("center_y",i)] := GetProperty(cat("TextArea_center_y", i), value);
-					center := [op(center), dummy];
+				# mixed definitions: reset per slot, as the GUI branch does
+				center := [];
+				grid := [];
+				alpha := [];
+				dia := [];
+				number := [];
 
-					dummy := [GetProperty(cat("TextArea_grid_x", i), value), GetProperty(cat("TextArea_grid_y", i), value)];
-					layout[cat("grid_x",i)] := GetProperty(cat("TextArea_grid_x", i), value);
-					layout[cat("grid_y",i)] := GetProperty(cat("TextArea_grid_y", i), value);
-					grid := [op(grid), dummy];
+				if typ = "grid" then
 
-					dummy := [parse(GetProperty(cat("TextArea_grid_alpha_1", i), value)), parse(GetProperty(cat("TextArea_grid_alpha_2", i), value))];
-					layout[cat("grid_alpha_1",i)] := GetProperty(cat("TextArea_grid_alpha_1", i), value);
-					layout[cat("grid_alpha_2",i)] := GetProperty(cat("TextArea_grid_alpha_2", i), value);
-					alpha := [op(alpha), dummy];
+					layout[cat("FastenerPatternType", i)] := typ;
+					layout[cat("center_x", i)] := tostr(pat[cat("center_x", i)]);
+					layout[cat("center_y", i)] := tostr(pat[cat("center_y", i)]);
+					center := [op(center), [tonum(pat[cat("center_x", i)]), tonum(pat[cat("center_y", i)])]];
 
-					PointList := [op(PointList), op(PointlistByGrid(center, grid, alpha, warnings))]	# merge 2 lists?
-				
-				elif layout[cat("FastenerPatternType", i)] = "radial" then
+					# grid values: STRING form, as the GUI branch passes them.
+					# CAUTION: if the import already parsed '2*60' to 120, this
+					# yields "120" - see the OPEN QUESTION in the header.
+					layout[cat("grid_x", i)] := tostr(pat[cat("grid_x", i)]);
+					layout[cat("grid_y", i)] := tostr(pat[cat("grid_y", i)]);
+					grid := [op(grid), [tostr(pat[cat("grid_x", i)]), tostr(pat[cat("grid_y", i)])]];
 
-					dummy := [parse(GetProperty(cat("TextArea_center_x", i), value)), parse(GetProperty(cat("TextArea_center_y", i), value))];
-					layout[cat("center_x",i)] := GetProperty(cat("TextArea_center_x", i), value);
-					layout[cat("center_y",i)] := GetProperty(cat("TextArea_center_y", i), value);
-					center := [op(center), dummy];
-				
-					dummy := parse(GetProperty(cat("TextArea_radial_diameter", i), value));
-					layout[cat("radial_diameter",i)] := GetProperty(cat("TextArea_radial_diameter", i), value);
-					dia := [op(dia), dummy];
+					layout[cat("grid_alpha_1", i)] := tostr(pat[cat("grid_alpha_1", i)]);
+					layout[cat("grid_alpha_2", i)] := tostr(pat[cat("grid_alpha_2", i)]);
+					alpha := [op(alpha), [tonum(pat[cat("grid_alpha_1", i)]), tonum(pat[cat("grid_alpha_2", i)])]];
 
-					dummy := parse(GetProperty(cat("TextArea_radial_items", i), value));
-					layout[cat("radial_items",i)] := GetProperty(cat("TextArea_radial_items", i), value);
-					number := [op(number), dummy];
+					PointList := [op(PointList), op(PointlistByGrid(center, grid, alpha, warnings))]
 
-					dummy := parse(GetProperty(cat("TextArea_radial_alpha", i), value));
-					layout[cat("radial_alpha",i)] := GetProperty(cat("TextArea_radial_alpha", i), value);
-					alpha := [op(alpha), dummy];
+				elif typ = "radial" then
+
+					layout[cat("FastenerPatternType", i)] := typ;
+					layout[cat("center_x", i)] := tostr(pat[cat("center_x", i)]);
+					layout[cat("center_y", i)] := tostr(pat[cat("center_y", i)]);
+					center := [op(center), [tonum(pat[cat("center_x", i)]), tonum(pat[cat("center_y", i)])]];
+
+					layout[cat("radial_diameter", i)] := tostr(pat[cat("radial_diameter", i)]);
+					dia := [op(dia), tonum(pat[cat("radial_diameter", i)])];
+
+					layout[cat("radial_items", i)] := tostr(pat[cat("radial_items", i)]);
+					number := [op(number), tonum(pat[cat("radial_items", i)])];
+
+					layout[cat("radial_alpha", i)] := tostr(pat[cat("radial_alpha", i)]);
+					alpha := [op(alpha), tonum(pat[cat("radial_alpha", i)])];
 
 					PointList := [op(PointList), op(PointlistByCircle(center, dia, number, alpha, warnings))]
 
-				# elif layout[cat("FastenerPatternType", i)] = "-" then
-				
+				else		# "-", "false" or inactive slot - mirror the GUI's disabled-branch value
+					layout[cat("FastenerPatternType", i)] := "false"
 				end if;
-			else
-				layout[cat("FastenerPatternType", i)] := "false"
+
+				if MASTERALARM(WhateverYouNeed["warnings"]) = true then
+					return layout, PointList
+				end if;
+			end do;
+
+			if layout["FastenerPatternCoordinates"] = "true" then
+				if not assigned(pat["coordinates"]) then
+					Alert("Headless: coordinates-driven pattern, but no 'coordinates' attribute in file", warnings, 4)
+				else
+					layout["coordinates"] := tostr(pat["coordinates"]);
+					PointList := [op(PointList), op(PointlistByText(tostr(pat["coordinates"]), warnings))]
+				end if
 			end if;
 
-			if MASTERALARM(WhateverYouNeed["warnings"]) = true then
-				return layout, PointList
+		else
+
+			# ----------------------------------------------------------------
+			# INTERACTIVE: original GUI code, unchanged
+			# ----------------------------------------------------------------
+			layout["FastenerPatternUnits"] := GetProperty("ComboBox_FastenerPatternUnits", value);
+			layout["reactionforces"] := GetProperty("CheckBox_reactionforces", value);
+			activesettings["activeFastenerPattern"] := GetProperty("ComboBox_FastenerPatterns", value);
+
+			# read FastenerPatterns
+			for i from 1 to GetNumberOfFastenerDefinitions() do
+
+				layout[cat("FastenerPatternType", i)] := GetProperty(cat("ComboBox_FastenerPatternType", i), value);
+
+				# we do allow for mixed definitions now, so need to reset things after each run
+				center := [];
+				grid := [];
+				alpha := [];
+				dia := [];
+				number := [];
+
+				if GetProperty(cat("ComboBox_FastenerPatternType", i), 'enabled') = "true" then		# should always be true now
+								
+					if layout[cat("FastenerPatternType", i)] = "grid" then
+
+						dummy := [parse(GetProperty(cat("TextArea_center_x", i), value)), parse(GetProperty(cat("TextArea_center_y", i), value))];
+						layout[cat("center_x",i)] := GetProperty(cat("TextArea_center_x", i), value);
+						layout[cat("center_y",i)] := GetProperty(cat("TextArea_center_y", i), value);
+						center := [op(center), dummy];
+
+						dummy := [GetProperty(cat("TextArea_grid_x", i), value), GetProperty(cat("TextArea_grid_y", i), value)];
+						layout[cat("grid_x",i)] := GetProperty(cat("TextArea_grid_x", i), value);
+						layout[cat("grid_y",i)] := GetProperty(cat("TextArea_grid_y", i), value);
+						grid := [op(grid), dummy];
+
+						dummy := [parse(GetProperty(cat("TextArea_grid_alpha_1", i), value)), parse(GetProperty(cat("TextArea_grid_alpha_2", i), value))];
+						layout[cat("grid_alpha_1",i)] := GetProperty(cat("TextArea_grid_alpha_1", i), value);
+						layout[cat("grid_alpha_2",i)] := GetProperty(cat("TextArea_grid_alpha_2", i), value);
+						alpha := [op(alpha), dummy];
+
+						PointList := [op(PointList), op(PointlistByGrid(center, grid, alpha, warnings))]	# merge 2 lists?
+					
+					elif layout[cat("FastenerPatternType", i)] = "radial" then
+
+						dummy := [parse(GetProperty(cat("TextArea_center_x", i), value)), parse(GetProperty(cat("TextArea_center_y", i), value))];
+						layout[cat("center_x",i)] := GetProperty(cat("TextArea_center_x", i), value);
+						layout[cat("center_y",i)] := GetProperty(cat("TextArea_center_y", i), value);
+						center := [op(center), dummy];
+					
+						dummy := parse(GetProperty(cat("TextArea_radial_diameter", i), value));
+						layout[cat("radial_diameter",i)] := GetProperty(cat("TextArea_radial_diameter", i), value);
+						dia := [op(dia), dummy];
+
+						dummy := parse(GetProperty(cat("TextArea_radial_items", i), value));
+						layout[cat("radial_items",i)] := GetProperty(cat("TextArea_radial_items", i), value);
+						number := [op(number), dummy];
+
+						dummy := parse(GetProperty(cat("TextArea_radial_alpha", i), value));
+						layout[cat("radial_alpha",i)] := GetProperty(cat("TextArea_radial_alpha", i), value);
+						alpha := [op(alpha), dummy];
+
+						PointList := [op(PointList), op(PointlistByCircle(center, dia, number, alpha, warnings))]
+
+					# elif layout[cat("FastenerPatternType", i)] = "-" then
+					
+					end if;
+				else
+					layout[cat("FastenerPatternType", i)] := "false"
+				end if;
+
+				if MASTERALARM(WhateverYouNeed["warnings"]) = true then
+					return layout, PointList
+				end if;
+			end do;
+
+			# coordinates input
+			layout["FastenerPatternCoordinates"] := GetProperty("CheckBox_FastenerPatternCoordinates", value);
+
+			if layout["FastenerPatternCoordinates"] = "true" then			
+				layout["coordinates"] := GetProperty("TextArea_coordinates", value);
+				PointList := [op(PointList), op(PointlistByText(GetProperty("TextArea_coordinates", value), warnings))]			
 			end if;
-		end do;
 
-		# coordinates input
-		layout["FastenerPatternCoordinates"] := GetProperty("CheckBox_FastenerPatternCoordinates", value);
-
-		if layout["FastenerPatternCoordinates"] = "true" then			
-			layout["coordinates"] := GetProperty("TextArea_coordinates", value);
-			PointList := [op(PointList), op(PointlistByText(GetProperty("TextArea_coordinates", value), warnings))]			
 		end if;
 
-		# post production
+		# ----------------------------------------------------------------
+		# post production (common to both branches)
+		# ----------------------------------------------------------------
 		PointList := PointlistRemoveDuplicates(PointList);
 
 		# WhateverYouNeed["calculations"]["structure"]["layout"] := eval(layout);
