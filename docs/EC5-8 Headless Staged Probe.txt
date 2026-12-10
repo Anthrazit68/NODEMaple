@@ -1,0 +1,190 @@
+# ============================================================================
+# EC5-8 headless staged probe v3 - run in a FRESH cmaple console
+# ============================================================================
+# v3 changes vs v2:
+#   1. checkAnchorageLength called UNQUALIFIED, as Main_EC5_8 itself
+#      calls it - testing the real headless global resolution. If it
+#      is worksheet-resident, the call returns unevaluated (probe
+#      reports it; that is the finding, not a probe bug).
+#   2. Robust inner catch in RunStage/RunEta: the v2 run showed
+#      calculate_F_axR's exception could crash the formatter itself
+#      ("invalid string subscript selector" escaped from RunStage).
+#      v3 formats the exception defensively and also reports
+#      lastexception[1] alone if the full list fails.
+#   3. New diagnostics after CalculateForcesInConnection: pointlist
+#      element count (C1 grid 2*60 x 36 => expect 2 fasteners), plus
+#      a dump of the computed FastenerGroup so we can SEE the forces
+#      if the next stage fails.
+#   4. All pre-check stages run FIRST, then a full combined-sequence
+#      stage replicating Main_EC5_8's exact order in one try - if the
+#      combined run fails where individual stages passed, the culprit
+#      is ordering/state, not a single proc.
+# ============================================================================
+
+kernelopts(printbytes=false):
+interface(prettyprint=0):
+with(Units[Simple]):
+
+WhateverYouNeed := table():
+WhateverYouNeed["headless"] := true:
+NODEFunctions:-LibInitCommon(WhateverYouNeed, "NS-EN 1995-1-1, Section 8: Fasteners"):
+NODETimberGUI:-InitSpecific_EC5_8():
+WhateverYouNeed["calculations"]["suppress_gui"] := true:
+WhateverYouNeed["material"] := "timber":
+
+# --- helpers: defensive error reporting -------------------------------
+ExcStr := proc()
+    local le, e;
+    le := [lastexception];          # CAPTURE FIRST
+    try e := sprintf("%a", le)
+    catch: try e := sprintf("%a", le[1])
+    catch: e := "unformattable exception" end try
+    end try;
+    return e
+end proc:
+
+RunStage := proc(name::string, p::procedure)
+    try
+        p();
+        printf("PROBE|%s|OK\n", name)
+    catch:
+        printf("PROBE|%s|FAIL|%s\n", name, ExcStr())
+    end try;
+end proc:
+
+RunEta := proc(name::string, p::procedure)
+    local v;
+    try
+        v := p();
+        printf("PROBE|%s|OK|%a\n", name, v)
+    catch:
+        printf("PROBE|%s|FAIL|%s\n", name, ExcStr())
+    end try;
+end proc:
+
+if nops(WhateverYouNeed["calculations"]["loadvariables"]) = 0 then
+    printf("PROBE|loadvariables|EMPTY\n"):
+    quit
+end if:
+printf("PROBE|loadvariables|OK\n"):
+
+# --- storeitems + import (same as runner) ---
+storeitems := {}:
+for dummy in WhateverYouNeed["componentvariables"]["var_storeitems"] do
+    if searchtext("/", dummy) > 0 then
+        storeitems := storeitems union {StringTools:-Split(dummy, "/")[1]}
+    else
+        storeitems := storeitems union {dummy}
+    end if
+end do:
+items := storeitems minus {"material"}:
+
+# >>> SET YOUR PATH HERE <<<
+tpl := "C:/projects/NODEMaple/Examples/Timber/EC5-8 Fasteners/NTNU/NTNU Example C1.xml":
+
+impok := false:
+try
+    impok := NODEXML:-XMLImport(items, WhateverYouNeed, tpl)
+catch:
+    printf("PROBE|import|FAIL|%s\n", ExcStr())
+end try:
+if impok = false then
+    printf("PROBE|import|unsuccessful\n"):
+    quit
+end if:
+printf("PROBE|import|OK\n"):
+
+# --- catalogue rebuild, both members (same as runner hook) ---
+memok := true:
+aset := WhateverYouNeed["calculations"]["activesettings"]:
+for idx in ["1", "2"] do
+    am := aset[cat("activematerial", idx)]:
+    as_ := aset[cat("activesection", idx)]:
+    try
+        NODETimberEN1995:-GetMaterialdata(am, WhateverYouNeed):
+        WhateverYouNeed["materialdataAll"][idx] := eval(WhateverYouNeed["materialdata"]):
+        NODETimberEN1995:-GetSectiondata(as_, WhateverYouNeed):
+        WhateverYouNeed["sectiondataAll"][idx] := eval(WhateverYouNeed["sectiondata"])
+    catch:
+        memok := false:
+        printf("PROBE|members|FAIL|member %s: %s\n", idx, ExcStr())
+    end try
+end do:
+if memok then printf("PROBE|members|OK\n") end if:
+
+# --- probe state, mirroring Main_EC5_8 "calculation" ---
+WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false:
+WhateverYouNeed["calculations"]["activesettings"]["activeloadcase"] := "13":
+
+# --- pattern sanity: what did the import actually give us? -----------
+printf("PROBE|patterns|%a\n", eval(WhateverYouNeed["calculations"]["structure"]["FastenerPatterns"])):
+printf("PROBE|connection|%a\n", eval(WhateverYouNeed["calculations"]["structure"]["connection"])):
+printf("PROBE|fastener|%a\n", eval(WhateverYouNeed["calculations"]["structure"]["fastener"])):
+
+# --- the staged pre-check chain, in Main_EC5_8 order ------------------
+RunStage("checkServiceclass", () -> NODETimberEN1995:-checkServiceclass(WhateverYouNeed)):
+RunStage("calculateShearplanes", () -> NODETimberEN1995:-calculateShearplanes()):
+RunStage("validateConnection", () -> NODETimberEN1995:-validateConnection(WhateverYouNeed)):
+RunStage("calculate_t_total", () -> NODETimberEN1995:-calculate_t_total()):
+RunStage("calculate_t", () -> NODETimberEN1995:-calculate_t()):
+printf("NTIP|%a\n", eval(WhateverYouNeed["calculatedvalues"]["fastenervalues"]["n_tip"])):
+RunStage("GetCalculatedFastener", () -> NODETimberEN1995:-GetCalculatedFastener()):
+RunStage("GetFastenervalues", () -> NODETimberEN1995:-GetFastenervalues()):
+RunStage("calculate_amin_max", () -> NODETimberEN1995:-calculate_amin_max()):
+RunStage("CalculateForcesInConnection", () -> NODEFastenerPattern:-CalculateForcesInConnection(WhateverYouNeed)):
+
+# --- diagnostics: did GetPointlist actually produce fasteners? -------
+try
+    printf("PROBE|numpoints|%d\n", numelems(WhateverYouNeed["results"]["FastenerGroup"]["Fasteners"]))
+catch:
+    printf("PROBE|numpoints|UNAVAILABLE|%s\n", ExcStr())
+end try:
+try
+    printf("PROBE|ForcesInConnection|%a\n", eval(WhateverYouNeed["results"]["FastenerGroup"]["ForcesInConnection"]))
+catch:
+    printf("PROBE|ForcesInConnection|UNAVAILABLE|%s\n", ExcStr())
+end try:
+
+RunStage("calculateMinimumdistances", () -> NODETimberEN1995:-calculateMinimumdistances()):
+RunStage("calculate_n_ef", () -> NODETimberEN1995:-calculate_n_ef()):
+trace(NODETimberEN1995:-calculate_F_axR):
+RunStage("calculate_F_axR", () -> NODETimberEN1995:-calculate_F_axR()):
+untrace(NODETimberEN1995:-calculate_F_axR):
+RunStage("checkPredrilled", () -> NODETimberEN1995:-checkPredrilled()):
+RunStage("checkAnchorageLength", () -> checkAnchorageLength(false, WhateverYouNeed)):   # UNQUALIFIED, as Main calls it
+RunStage("calculate_f_h0k", () -> NODETimberEN1995:-calculate_f_h0k()):
+
+# --- MASTERALARM + warnings --------------------------------------------
+printf("PROBE|MASTERALARM|%a\n", NODEFunctions:-MASTERALARM(WhateverYouNeed["warnings"])):
+printf("PROBE|warnings|%a\n", eval(WhateverYouNeed["warnings"])):
+
+# --- the checks themselves (C1 baseline: 812 ~1.81, 62net ~1.53) --------
+RunEta("EC5_812", () -> NODETimberEN1995:-EC5_812()):
+RunEta("EC5_814", () -> NODETimberEN1995:-EC5_814()):
+RunEta("EC5_832", () -> NODETimberEN1995:-EC5_832()):
+RunEta("EC5_62net", () -> NODETimberEN1995:-EC5_62net()):
+RunEta("AnnexA", () -> NODETimberEN1995:-AnnexA()):
+RunEta("BoltandSteelCapacity", () -> NODETimberEN1995:-BoltandSteelCapacity()):
+
+# --- combined sequence, replicating Main_EC5_8's exact order ----------
+# If individual stages pass but this fails, the culprit is state/order.
+RunStage("COMBINED-fullchain", proc()
+    NODETimberEN1995:-checkServiceclass(WhateverYouNeed);
+    NODETimberEN1995:-calculateShearplanes();
+    NODETimberEN1995:-validateConnection(WhateverYouNeed);
+    NODETimberEN1995:-calculate_t_total();
+    NODETimberEN1995:-calculate_t();
+    NODETimberEN1995:-GetCalculatedFastener();
+    NODETimberEN1995:-GetFastenervalues();
+    NODETimberEN1995:-calculate_amin_max();
+    NODEFastenerPattern:-CalculateForcesInConnection(WhateverYouNeed);
+    NODETimberEN1995:-calculateMinimumdistances();
+    NODETimberEN1995:-calculate_n_ef();
+    NODETimberEN1995:-calculate_F_axR();
+    NODETimberEN1995:-checkPredrilled();
+    checkAnchorageLength(false, WhateverYouNeed);
+    NODETimberEN1995:-calculate_f_h0k();
+end proc):
+
+printf("PROBE|done\n"):
+quit:

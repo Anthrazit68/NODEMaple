@@ -1540,8 +1540,10 @@ NODEFastenerPattern := module()
 						if angleleft < minimumangle or angleleft > 180 * Unit('degree') - minimumangle then
 							Alert("Angle left outside range", warnings, 2);
 							angleleft := 90 * Unit('degree');
-							WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)] := angleleft;						
-							SetProperty(cat("TextArea_angleleft", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleleft", i), angleleft, WhateverYouNeed), 2))
+							WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)] := angleleft;   # data correction - keep in all modes
+							if WhateverYouNeed["calculations"]["suppress_gui"] = false then
+								SetProperty(cat("TextArea_angleleft", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleleft", i), angleleft, WhateverYouNeed), 2))
+							end if;
 						end if;
 						deltaangle := alpha[i] + angleleft;
 					else
@@ -1558,11 +1560,13 @@ NODEFastenerPattern := module()
 
 					# 4b.) end (right) side beam
 					if angleright <> "false" then
-						if angleright < minimumangle or angleright > 180 * Unit('degree') - minimumangle then
+				   		if angleright < minimumangle or angleright > 180 * Unit('degree') - minimumangle then
 							Alert("Angle right outside range", warnings, 2);
 							angleright := 90 * Unit('degree');
-							WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)] := angleright;						
-							SetProperty(cat("TextArea_angleright", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleright", i), angleright, WhateverYouNeed), 2))
+							WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)] := angleright;  # data correction - keep in all modes
+							if WhateverYouNeed["calculations"]["suppress_gui"] = false then
+								SetProperty(cat("TextArea_angleright", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleright", i), angleright, WhateverYouNeed), 2))
+							end if;
 						end if;
 						deltaangle := alpha[i] + angleright;
 					else
@@ -1976,48 +1980,55 @@ NODEFastenerPattern := module()
 				if CheckPointInPolygon(WhateverYouNeed) then		# check if fasteners are inside of parts
 
 					if WhateverYouNeed["calculations"]["calculationtype"] = "NS-EN 1995-1-1, Section 8: Fasteners" then
-						annotations_a := calculate_a(WhateverYouNeed);			# calculate a-values according to EC5
+						annotations_a := calculate_a(WhateverYouNeed);			# calculate a-values according to EC5, builds distance tables - REQUIRED HEADLESS
 						displayBlockShear := BlockShearPath(WhateverYouNeed);	# calculate BlockShear
-					end if;
+					end if;					
 					# geometryList := [op(geometryList), op(segmentlist)];
 
 					if MASTERALARM(warnings) = true then
 						return
 					end if;
 
-					beams := convert(beams, list);
+					# LAYER-DEBT (Architecture Contract §2.3): render region. Full
+					# extraction into BuildConnectionGeometry + pure renderer pending;
+					# interim solution: guarded in-place.
+					if WhateverYouNeed["calculations"]["suppress_gui"] = false then
+#
+						beams := convert(beams, list);
 
-					plotitems := [op(beams)];
+						plotitems := [op(beams)];
 
-					if assigned(annotations) and GetProperty("CheckBox_GraphicsShowAnnotations", value) = "true" then
-						if numelems(annotations) > 0 then
-							plotitems := [op(plotitems), op(annotations)]
+						if assigned(annotations) and GetProperty("CheckBox_GraphicsShowAnnotations", value) = "true" then
+							if numelems(annotations) > 0 then
+								plotitems := [op(plotitems), op(annotations)]
+							end if;
 						end if;
-					end if;
-				
-					if assigned(annotations_a) and GetProperty("CheckBox_GraphicsShowDistances", value) = "true" then
-						if numelems(annotations_a) > 0 then
-							plotitems := [op(plotitems), op(annotations_a)]
-						end if;
-					end if;
-				
-					if assigned(displayForceVectors) and GetProperty("CheckBox_GraphicsShowForces", value) = "true" then
-						if numelems(displayForceVectors) > 0 then
-							plotitems := [op(plotitems), op(displayForceVectors)]
-						end if
-					end if;
 					
-					if assigned(displayBlockShear) and GetProperty("CheckBox_GraphicsShowBlockShear", value) = "true" then
-						if numelems(displayBlockShear) > 0 then
-							plotitems := [op(plotitems), geometry:-draw(displayBlockShear)]
+						if assigned(annotations_a) and GetProperty("CheckBox_GraphicsShowDistances", value) = "true" then
+							if numelems(annotations_a) > 0 then
+								plotitems := [op(plotitems), op(annotations_a)]
+							end if;
 						end if;
-					end if;
+					
+						if assigned(displayForceVectors) and GetProperty("CheckBox_GraphicsShowForces", value) = "true" then
+							if numelems(displayForceVectors) > 0 then
+								plotitems := [op(plotitems), op(displayForceVectors)]
+							end if
+						end if;
+						
+						if assigned(displayBlockShear) and GetProperty("CheckBox_GraphicsShowBlockShear", value) = "true" then
+							if numelems(displayBlockShear) > 0 then
+								plotitems := [op(plotitems), geometry:-draw(displayBlockShear)]
+							end if;
+						end if;
 
-					if assigned(openingOutline) then
-						plotitems := [op(plotitems), openingOutline]
-					end if;
+						if assigned(openingOutline) then
+							plotitems := [op(plotitems), openingOutline]
+						end if;
 
-					SetProperty("Plot_result", 'value', display(geometry:-draw(geometryList), plotitems));		# combine geometry and plots elements
+						SetProperty("Plot_result", 'value', display(geometry:-draw(geometryList), plotitems));		# combine geometry and plots elements
+
+					end if;
 
 				else # fasteners outside of beams
 
@@ -2027,7 +2038,9 @@ NODEFastenerPattern := module()
 				
 			else	# e.g. "Loads on Fastener Group"
 
-				SetProperty("Plot_result", 'value', display(displayForceVectors, annotations));		# combine geometry and plots elements
+				if WhateverYouNeed["calculations"]["suppress_gui"] = false then
+					SetProperty("Plot_result", 'value', display(displayForceVectors, annotations));		# combine geometry and plots elements
+				end if;
 				
 			end if;
 			

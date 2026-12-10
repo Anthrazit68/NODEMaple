@@ -1,0 +1,255 @@
+# NODEMaple Architecture Contract & Release Policy
+
+**Status:** Adopted — supersedes ad-hoc patching practice
+**Applies to:** All NODEMaple calculation libraries, sheets, and Grasshopper components
+**Origin:** EC5-8 headless campaign, December 2026 — see "Case evidence" below
+
+---
+
+## 1. The Problem This Contract Kills
+
+Every calculation library currently mixes computation with GUI access at
+statement level. Symptoms observed in the EC5-8 campaign (all reproducible,
+all cost at least one day each):
+
+| Incident | Failure mode |
+|---|---|
+| `Main_EC5_8` bare `SetProperty` x3 | Headless run dies before any check |
+| `calculate_t_total` GUI write mid-proc | Computed `t_total` discarded on headless crash — downstream cascade across 3 procs |
+| `GetPointlist` pure GUI reader | Cannot run headlessly at all; needed a parallel branch |
+| `calculate_a` returns `annotations` | **Essential distance computation lives inside a graphics routine**; skipping `PlotResults` starves `EC5_62net` |
+| `calculate_F_axR` ~12 bare `WriteValueToComponent` calls | Headless crash masked by poisoned exception formatting |
+| `EnableComponentsmaxF` | Fossil module-local served from stale `.mla`; no source, one caller — deleted |
+
+**Root cause, one sentence:** presentation and computation are interleaved,
+so the code works only in the exact environment it grew up in.
+
+**The law, one sentence:** *computation libraries may never touch
+DocumentTools, GUI components, or plotting; all GUI interaction lives in one
+presentation layer.*
+
+---
+
+## 2. Layer Model
+
+Four layers, strictly downward-calling:
+
+```
+┌─────────────────────────────────────────────┐
+│ 4. TRANSPORT  (GHPython components)          │  XMLRunner, TimberDesignCheck,
+│  fresh cmaple, REC protocol, GH data trees   │  (future) TimberFastenerDesign
+├─────────────────────────────────────────────┤
+│ 3. BRIDGE     (NODEFastenerBridge etc.)      │  orchestration on an OPEN sheet,
+│  lifecycle via registered handlers           │  two-phase geometry/loadcase
+├─────────────────────────────────────────────┤
+│ 2. PRESENTATION (NODEPresentation — NEW)     │  ALL SetProperty/GetProperty/
+│  renders state; reads user intent             │  ComponentExists/textplot/
+│                                              │  PlotResults/alert rendering
+├─────────────────────────────────────────────┤
+│ 1. CORE       (NODETimberEN1995,             │  pure calculation on
+│  NODEFastenerPattern, NODEXML,               │  WhateverYouNeed tables;
+│  NODEFunctions, NODESteelEN1993 ...)          │  deterministic, headless-safe
+└─────────────────────────────────────────────┘
+```
+
+### 2.1 Core rules (the "may not" list)
+
+CORE code MAY NOT contain:
+
+- `SetProperty`, `GetProperty` (DocumentTools in any form)
+- `ComponentExists` (its presence means the layer boundary is wrong)
+- `plots:-textplot`, `geometry:-segment(...'color'...)`, annotation building
+- GUI naming knowledge (component name strings like `"TextArea_k_rho1"`)
+
+CORE code MAY:
+
+- read and write `WhateverYouNeed["calculatedvalues"]`,
+  `["results"]`, `["structure"]` tables freely
+- call `Alert(msg, warnings, level)` — **but** `Alert` writes to the
+  warnings table only; the table is *rendered* later by PRESENTATION
+- emit report *data* (values, used codes, descriptions) into
+  `results["usedcode"]` / `["usedcodeDescription"]` / `["comments"]`,
+  which PRESENTATION displays
+
+### 2.2 Presentation rules (the "single owner" list)
+
+NODEPresentation (new module) OWNS, and nothing else may call directly:
+
+- `WriteValueToComponent`, `EnableComponents*`, `SetComponentsCriticalLoadcase`
+- `HighlightResults`, `Write_eta`, `PrintAlert`, `PrintMinimumdistance`
+- `SetCombo*`, `SetVisibility*` family (incl. `SetVisibilityTimberCut`)
+- Annotation/textplot assembly, `Segment2Arrow`
+- `PlotResults` (stays in NODEFastenerPattern? No — it is presentation;
+  move it or register it as a presentation callback)
+
+PRESENTATION reads **only** from `WhateverYouNeed` — never recomputes.
+
+Every PRESENTATION proc must be safe in BOTH environments by construction:
+top-of-proc guard `if suppress_gui or headless then return end if` —
+one guard per proc, not per call site.
+
+### 2.3 Compute/render split pattern
+
+Any proc that currently computes AND draws becomes two procs:
+
+```maple
+# CORE: pure, headless-safe, writes calculatedvalues/results
+calculate_a_compute := proc() ... end proc:
+
+# PRESENTATION: consumes what compute produced
+calculate_a_render := proc() ... end proc:
+```
+
+Interactive callers run both (compute → render). Headless/bridge callers
+run compute only. **Storage order is law:** compute → persist to
+WhateverYouNeed → render. No proc may persist AFTER a GUI call
+(the `calculate_t_total` lesson: a crashed render must never discard
+computed results).
+
+---
+
+## 3. Enforcement (mechanical, in the build)
+
+**Build gate (add to the library build script, e.g.
+`NODELibrary.Timber.maple` runner):** grep the CORE sources; a hit fails
+the build:
+
+```
+FORBIDDEN = SetProperty | GetProperty | DocumentTools |
+            ComponentExists | textplot
+FILES    = Timber/NODETimberEN1995.mm
+           Timber/NODEFastenerPattern.mm
+           Timber/NODEXML.mm        (already compliant)
+           Common/NODEFunctions.mm  (after WriteValueToComponent moves out)
+```
+
+(Exact paths adjusted to tree layout. Exceptions require a dated comment
+`# LAYER-DEBT: migration ticket #N` — visible debt, not silence.)
+
+**Deployment ritual (never again debug source-vs-mla drift):**
+
+1. patch source → 2. `savelib` rebuild → 3. `showstat` the patched proc
+   (or behavioral probe for module-locals) → 4. probe → 5. runner.
+
+**Fossil check (quarterly or after any library-tree surgery):** for each
+library, `members(<Module>)` in a fresh cmaple vs. the source's proc list.
+Any built member without a source home gets deleted and rebuilt, not
+tolerated (the `EnableComponentsmaxF` lesson).
+
+---
+
+## 4. Migration Backlog
+
+Priority = unblocks C1 first, then debt by blast radius. Acceptance for
+EVERY item: probe v3 green + C1 headless baselines to the digit
+(812 ≈ 1.8115, 62net ≈ 1.5291, loadcase 13 governing) + 12 Limtreboka
+ULS examples unchanged.
+
+| # | Item | Action | Blocks |
+|---|---|---|---|
+| 1 | `calculate_a` | Split compute/render; headless/bridge calls compute | **C1 / EC5_62net** |
+| 2 | `WriteValueToComponent` | Move to NODEPresentation w/ environment guard; keep signature — all callers inherit safety at once | **C1 / calculate_F_axR** |
+| 3 | `calculate_F_axR` | Trace → fix remaining headless hazard | **C1 / EC5_812** |
+| 4 | `EC5_62net` combo read | `ComponentExists` guard + `"f t,0,d"` headless default | C1 |
+| 5 | `Main_EC5_8` `HighlightResults` sites (x6) | Guard at top of HighlightResults in NODEPresentation instead | robustness |
+| 6 | `GetPointlist` | Promote headless table-reader to `ReadPattern(structure)` (CORE); delete GUI-reader branch; GUI reads pattern INTO the table only | removes permanent fork |
+| 7 | `calculate_t_total` + kin | Move all stores above render blocks (law §2.3) | robustness |
+| 8 | `Alert` | Confirm/ensure warnings-table-only; move rendering out | robustness |
+| 9 | `checkAnchorageLength` | Verify export home + qualify call in Main | hygiene |
+| 10 | EC5-6 equivalents | Audit Main_EC5_6 chain for same diseases (it works, but likely only by guards) | ULS robustness |
+| 11 | `NODEBridge` consolidation | Merge fastener + future beam bridge into one Grasshopper-facing module | structure |
+
+**Out of scope (explicitly):** XML format changes; new calculation features;
+the GH-parameter fastener mode (runs AFTER the backlog, on clean layers —
+it is the first customer of this architecture).
+
+---
+
+## 5. Release & Merge Policy
+
+### 5.1 Branch model — trunk-based, short-lived branches
+
+- `main` is always buildable and always passes the regression suite.
+- Work happens on short-lived feature/fix branches off `main`:
+  `fix/<ticket>-<slug>` or `mig/<n>-<procname>` (migration items).
+- A branch lives **days, not weeks** — small migrations (one backlog item
+  or one bugfix) merge quickly; long-lived branches are where merge hell
+  and stale-mla drift breed (we have lived this).
+- One migration backlog item per branch — sized so review is tractable.
+
+### 5.2 Merge into main — Definition of Merged
+
+A pull request merges only when ALL hold:
+
+1. **Clean build** of the library set (all `.maple` build files) with zero
+   new warnings in touched procs.
+2. **Layer gate green** (§3 grep) — no new forbidden symbols in CORE.
+3. **Regression baselines to the digit**, using the harness:
+   - 12× Limtreboka ULS examples via XMLRunner, zero errors, etas
+     identical to the validated set (esp. curved example 8);
+   - C1 fastener once the headless path is green: 812 ≈ 1.8115,
+     62net ≈ 1.5291, governing loadcase 13, max ≈ 1.8115;
+   - growing set: C2–C5 adopt as their headless baselines get validated.
+4. **Probe** (EC5-8 staged probe) all-green for any EC5-8-touching change.
+5. **Interactive spot check** in the GUI sheet for anything touching
+   PRESENTATION (headless suites can't catch render regressions).
+6. **Post-deploy showstat/probe ritual** performed by the merger
+   (§3) — the .mla actually deployed is what was reviewed.
+7. Peer review per team norm — no self-merge of calculation-logic changes
+   (numbers carry engineering liability; a second pair of eyes is a
+   safety measure, not bureaucracy).
+
+### 5.3 When to cut a release (tag on main)
+
+Releases are **capability- or milestone-based, not calendar-based**:
+
+- Tag when a user-visible capability lands complete:
+  `v2026.1` — TimberDesignCheck GH runner (shipped);
+  `v2026.2` — XMLRunner, ULS validated (12 examples) *(tag now)*;
+  `v2026.3` — EC5-8 headless complete + C1 baseline green *(the finish
+  line of the current campaign)*;
+  later: layer-migration milestones `v2027.x` per cleared backlog phase.
+- Hotfix policy: a confirmed calculation *wrongness* (not crash) may skip
+  the queue — fix branch → minimum baselines → tag `vYYYY.x.n` immediately.
+  Crashes and conveniences wait their turn.
+- Never tag with an un-green baseline. A tag asserts: *these numbers were
+  checked against the recorded baselines in this commit*.
+
+### 5.4 Versioning
+
+- Tags: `v<year>.<capability>` , hotfixes `+.<n>`.
+- The XML `database version` attribute (currently `'2024.11'` /
+  `'2025-01'`) bumps ONLY on file-format changes, independently of code
+  tags — format compat is its own ledger.
+- Each tagged release ships a NOTES block: what changed, which baselines
+  were rerun, known limitations (e.g. multi-position XML files).
+
+---
+
+## 6. Case Evidence Appendix (why each rule exists)
+
+- **Guard placement law (§2.3):** `calculate_t_total` computed correct
+  `t_total`, then crashed on its TextArea write, discarding three
+  downstream-critical stores → 3 procs failed for one missing value.
+- **Graphics/compute split (§2.3):** distance tables essential to
+  `EC5_62net` are built inside a proc that returns plot annotations and
+  is called only from `PlotResults` — skipping graphics headlessly
+  silently skipped *the calculation*. Worst incident of the campaign:
+  it fails silently, not loudly.
+- **Single-owner presentation (§2.2):** one guard inside
+  `WriteValueToComponent` immunizes ~a dozen call sites in
+  `calculate_F_axR` alone; per-call guards would multiply the surface
+  forever.
+- **Deployment ritual (§3):** twice in the campaign, "edited source" and
+  "running .mla" diverged (NODEXML restore; EnableComponentsmaxF fossil).
+  `showstat`-after-rebuild is ten seconds; a probe-and-guess cycle is
+  an afternoon.
+- **Baselines-to-the-digit (§5.2):** the Limtreboka 12 + C1 numbers
+  turned refactoring debates into measurements. Curved example 8 (real
+  k_64 factors) is the canary for factor-dependent paths.
+
+---
+
+*This contract lives in the repository (suggested:
+`docs/ARCHITECTURE_CONTRACT.md`) and is enforced by the build gate in §3.
+Amendments require a PR citing the incident or case that motivates them.*

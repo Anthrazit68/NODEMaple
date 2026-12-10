@@ -314,7 +314,7 @@ NODETimberGUI := module()
 
         catch:
             # the run died mid-flight: report and re-raise
-            Alert(cat("Calculation aborted with error: ", lastexception[1], " — calculatingAllLoadcases flag reset"), warnings, 2);
+            Alert(cat("Calculation aborted with error: ", lastexception[1], " - calculatingAllLoadcases flag reset"), warnings, 2);
             error;   # bare 'error' re-raises the caught exception
 
         finally:
@@ -724,7 +724,7 @@ NODETimberGUI := module()
 
             NODEFastenerPattern:-CalculateForcesInConnection(WhateverYouNeed);		# reads fastener definition and calculates points and forces
                         
-            if calculations["calculatingAllLoadcases"] = false and calculations["suppress_gui"] = false then
+            if calculations["calculatingAllLoadcases"] = false then
                 NODEFastenerPattern:-PlotResults(WhateverYouNeed)
             end if;
                 
