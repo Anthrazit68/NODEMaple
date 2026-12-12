@@ -145,19 +145,19 @@ EVERY item: probe v3 green + C1 headless baselines to the digit
 (812 ≈ 1.8115, 62net ≈ 1.5291, loadcase 13 governing) + 12 Limtreboka
 ULS examples unchanged.
 
-| # | Item | Action | Blocks |
-|---|---|---|---|
-| 1 | `calculate_a` | Split compute/render; headless/bridge calls compute | **C1 / EC5_62net** |
-| 2 | `WriteValueToComponent` | Move to NODEPresentation w/ environment guard; keep signature — all callers inherit safety at once | **C1 / calculate_F_axR** |
-| 3 | `calculate_F_axR` | Trace → fix remaining headless hazard | **C1 / EC5_812** |
-| 4 | `EC5_62net` combo read | `ComponentExists` guard + `"f t,0,d"` headless default | C1 |
-| 5 | `Main_EC5_8` `HighlightResults` sites (x6) | Guard at top of HighlightResults in NODEPresentation instead | robustness |
-| 6 | `GetPointlist` | Promote headless table-reader to `ReadPattern(structure)` (CORE); delete GUI-reader branch; GUI reads pattern INTO the table only | removes permanent fork |
-| 7 | `calculate_t_total` + kin | Move all stores above render blocks (law §2.3) | robustness |
-| 8 | `Alert` | Confirm/ensure warnings-table-only; move rendering out | robustness |
-| 9 | `checkAnchorageLength` | Verify export home + qualify call in Main | hygiene |
-| 10 | EC5-6 equivalents | Audit Main_EC5_6 chain for same diseases (it works, but likely only by guards) | ULS robustness |
-| 11 | `NODEBridge` consolidation | Merge fastener + future beam bridge into one Grasshopper-facing module | structure |
+| # | Item | Action | Blocks | Status |
+|---|---|---|---|---|
+| 1 | `calculate_a` | Split compute/render; headless/bridge calls compute | **C1 / EC5_62net** | Done 2026-12-12 (`032a363`) |
+| 2 | `WriteValueToComponent` | Move to NODEPresentation w/ environment guard; keep signature — all callers inherit safety at once | **C1 / calculate_F_axR** | Done 2026-12-12 (`mig/2-WriteValueToComponent`); baselines pending |
+| 3 | `calculate_F_axR` | Trace → fix remaining headless hazard | **C1 / EC5_812** | Open |
+| 4 | `EC5_62net` combo read | `ComponentExists` guard + `"f t,0,d"` headless default | C1 | Open |
+| 5 | `Main_EC5_8` `HighlightResults` sites (x6) | Guard at top of HighlightResults in NODEPresentation instead | robustness | Open |
+| 6 | `GetPointlist` | Promote headless table-reader to `ReadPattern(structure)` (CORE); delete GUI-reader branch; GUI reads pattern INTO the table only | removes permanent fork | Open |
+| 7 | `calculate_t_total` + kin | Move all stores above render blocks (law §2.3) | robustness | Open |
+| 8 | `Alert` | Confirm/ensure warnings-table-only; move rendering out | robustness | Open |
+| 9 | `checkAnchorageLength` | Verify export home + qualify call in Main | hygiene | Open |
+| 10 | EC5-6 equivalents | Audit Main_EC5_6 chain for same diseases (it works, but likely only by guards) | ULS robustness | Open |
+| 11 | `NODEBridge` consolidation | Merge fastener + future beam bridge into one Grasshopper-facing module | structure | Open |
 
 **Out of scope (explicitly):** XML format changes; new calculation features;
 the GH-parameter fastener mode (runs AFTER the backlog, on clean layers —
