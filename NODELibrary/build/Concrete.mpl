@@ -4,6 +4,8 @@
 #   command line:      see build.ps1 (target = path to the .maple workbook)
 # $include paths are relative to the NODELibrary folder.
 
+$include "Tools/NODESortedString.mm"   # deterministic Data_*.mm output
+
 $include "Concrete/Create_NODEConcreteMaterial.mm"
 $include "Concrete/NODEConcreteMaterial.mm"
 savelib('NODEConcreteMaterial', target):

@@ -91,11 +91,11 @@ proc()
     outputFilename := "Steel/Data_SteelMaterial.mm";
     outputFile := FileTools[Text][Open](outputFilename, create=true, overwrite=true);
 
-    FileTools[Text][WriteString](outputFile, sprintf("metadata := %a:\n", eval(metadata)));
-    FileTools[Text][WriteString](outputFile, sprintf("dataTable := %a:\n", eval(dataTable)));
-    FileTools[Text][WriteString](outputFile, sprintf("dataTable1 := %a:\n", eval(dataTable1)));
-    FileTools[Text][WriteString](outputFile, sprintf("standarder := %a:\n", eval(standardsList)));
-    FileTools[Text][WriteString](outputFile, sprintf("steeltypeTocode := %a:\n", eval(steelTypeToCode)));
+    FileTools[Text][WriteString](outputFile, sprintf("metadata := %s:\n", NODESortedString(eval(metadata))));
+    FileTools[Text][WriteString](outputFile, sprintf("dataTable := %s:\n", NODESortedString(eval(dataTable))));
+    FileTools[Text][WriteString](outputFile, sprintf("dataTable1 := %s:\n", NODESortedString(eval(dataTable1))));
+    FileTools[Text][WriteString](outputFile, sprintf("standarder := %s:\n", NODESortedString(eval(standardsList))));
+    FileTools[Text][WriteString](outputFile, sprintf("steeltypeTocode := %s:\n", NODESortedString(eval(steelTypeToCode))));
 
     FileTools[Text][Close](outputFile);
 

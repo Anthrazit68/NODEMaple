@@ -131,8 +131,8 @@ proc()
    file := FileTools[Text][Open](ofilename, create=true, overwrite=true);
 
    # %a in sprintf dumps table/matrix into raw, valid Maple-code
-   FileTools[Text][WriteString](file, sprintf("metadata := %a:\n", eval(metadata)));
-   FileTools[Text][WriteString](file, sprintf("dataTable := %a:\n", eval(dataTable)));
+   FileTools[Text][WriteString](file, sprintf("metadata := %s:\n", NODESortedString(eval(metadata))));
+   FileTools[Text][WriteString](file, sprintf("dataTable := %s:\n", NODESortedString(eval(dataTable))));
    FileTools[Text][Close](file);
 
 end proc(): # () makes it run immediately at $include

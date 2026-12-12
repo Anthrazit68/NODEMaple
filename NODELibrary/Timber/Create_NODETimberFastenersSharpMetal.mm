@@ -107,19 +107,19 @@ proc()
     outputFilename := "Timber/Data_NODETimberFastenersSharpMetal.mm";
     outputFile := FileTools[Text][Open](outputFilename, create=true, overwrite=true);
 
-    FileTools[Text][WriteString](outputFile, sprintf("metadata := %a:\n", eval(metadata)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_withscrew := %a:\n", eval(fm_withscrew)));
-    FileTools[Text][WriteString](outputFile, sprintf("prod := %a:\n", eval(prod)));
-    FileTools[Text][WriteString](outputFile, sprintf("bet := %a:\n", eval(bet)));
-    FileTools[Text][WriteString](outputFile, sprintf("descr := %a:\n", eval(descr)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_serviceclass := %a:\n", eval(fm_serviceclass)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_width := %a:\n", eval(fm_width)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_fv0k := %a:\n", eval(fm_fv0k)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_fv90k := %a:\n", eval(fm_fv90k)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_fvEGk := %a:\n", eval(fm_fvEGk)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_kser0k := %a:\n", eval(fm_kser0k)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_kser90k := %a:\n", eval(fm_kser90k)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_kserEGk := %a:\n", eval(fm_kserEGk)));
+    FileTools[Text][WriteString](outputFile, sprintf("metadata := %s:\n", NODESortedString(eval(metadata))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_withscrew := %s:\n", NODESortedString(eval(fm_withscrew))));
+    FileTools[Text][WriteString](outputFile, sprintf("prod := %s:\n", NODESortedString(eval(prod))));
+    FileTools[Text][WriteString](outputFile, sprintf("bet := %s:\n", NODESortedString(eval(bet))));
+    FileTools[Text][WriteString](outputFile, sprintf("descr := %s:\n", NODESortedString(eval(descr))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_serviceclass := %s:\n", NODESortedString(eval(fm_serviceclass))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_width := %s:\n", NODESortedString(eval(fm_width))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_fv0k := %s:\n", NODESortedString(eval(fm_fv0k))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_fv90k := %s:\n", NODESortedString(eval(fm_fv90k))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_fvEGk := %s:\n", NODESortedString(eval(fm_fvEGk))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_kser0k := %s:\n", NODESortedString(eval(fm_kser0k))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_kser90k := %s:\n", NODESortedString(eval(fm_kser90k))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_kserEGk := %s:\n", NODESortedString(eval(fm_kserEGk))));
 
     FileTools[Text][Close](outputFile);
 

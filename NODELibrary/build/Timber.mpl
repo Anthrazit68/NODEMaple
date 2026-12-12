@@ -4,6 +4,8 @@
 #   command line:      see build.ps1 (target = path to the .maple workbook)
 # $include paths are relative to the NODELibrary folder.
 
+$include "Tools/NODESortedString.mm"   # deterministic Data_*.mm output
+
 $include "Timber/Create_NODETimberFasteners.mm"
 $include "Timber/NODETimberFasteners.mm"
 savelib('NODETimberFasteners', target):

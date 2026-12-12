@@ -82,14 +82,14 @@ proc()
     outputFilename := "Timber/Data_NODETimberFastenersWashers.mm";
     outputFile := FileTools[Text][Open](outputFilename, create=true, overwrite=true);
 
-    FileTools[Text][WriteString](outputFile, sprintf("metadata := %a:\n", eval(metadata)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_dbolt := %a:\n", eval(fm_dbolt)));
-    FileTools[Text][WriteString](outputFile, sprintf("prod := %a:\n", eval(prod)));
-    FileTools[Text][WriteString](outputFile, sprintf("bet := %a:\n", eval(bet)));
-    FileTools[Text][WriteString](outputFile, sprintf("descr := %a:\n", eval(descr)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_dint := %a:\n", eval(fm_dint)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_dext := %a:\n", eval(fm_dext)));
-    FileTools[Text][WriteString](outputFile, sprintf("fm_s := %a:\n", eval(fm_s)));
+    FileTools[Text][WriteString](outputFile, sprintf("metadata := %s:\n", NODESortedString(eval(metadata))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_dbolt := %s:\n", NODESortedString(eval(fm_dbolt))));
+    FileTools[Text][WriteString](outputFile, sprintf("prod := %s:\n", NODESortedString(eval(prod))));
+    FileTools[Text][WriteString](outputFile, sprintf("bet := %s:\n", NODESortedString(eval(bet))));
+    FileTools[Text][WriteString](outputFile, sprintf("descr := %s:\n", NODESortedString(eval(descr))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_dint := %s:\n", NODESortedString(eval(fm_dint))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_dext := %s:\n", NODESortedString(eval(fm_dext))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_s := %s:\n", NODESortedString(eval(fm_s))));
 
     FileTools[Text][Close](outputFile);
 

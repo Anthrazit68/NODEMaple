@@ -70,11 +70,11 @@ proc()
     outputFilename := "Steel/Data_NODESteelbolts.mm";
     outputFile := FileTools[Text][Open](outputFilename, create=true, overwrite=true);
 
-    FileTools[Text][WriteString](outputFile, sprintf("boltgrades_ := %a:\n", eval(boltGradesList)));
-    FileTools[Text][WriteString](outputFile, sprintf("f_ub_ := %a:\n", eval(fubTable)));
-    FileTools[Text][WriteString](outputFile, sprintf("f_ub_tab_ := %a:\n", eval(fubTabTable)));
-    FileTools[Text][WriteString](outputFile, sprintf("F_tRd_tab_ := %a:\n", eval(ftRdTabTable)));
-    FileTools[Text][WriteString](outputFile, sprintf("As_nom_ := %a:\n", eval(asNomTable)));
+    FileTools[Text][WriteString](outputFile, sprintf("boltgrades_ := %s:\n", NODESortedString(eval(boltGradesList))));
+    FileTools[Text][WriteString](outputFile, sprintf("f_ub_ := %s:\n", NODESortedString(eval(fubTable))));
+    FileTools[Text][WriteString](outputFile, sprintf("f_ub_tab_ := %s:\n", NODESortedString(eval(fubTabTable))));
+    FileTools[Text][WriteString](outputFile, sprintf("F_tRd_tab_ := %s:\n", NODESortedString(eval(ftRdTabTable))));
+    FileTools[Text][WriteString](outputFile, sprintf("As_nom_ := %s:\n", NODESortedString(eval(asNomTable))));
 
     FileTools[Text][Close](outputFile);
 

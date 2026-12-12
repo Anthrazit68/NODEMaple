@@ -57,8 +57,8 @@ proc()
     outputFilename := "Concrete/Data_ConcreteMaterial.mm";
     outputFile := FileTools[Text][Open](outputFilename, create=true, overwrite=true);
 
-    FileTools[Text][WriteString](outputFile, sprintf("metadata := %a:\n", eval(metadata)));
-    FileTools[Text][WriteString](outputFile, sprintf("dataTable := %a:\n", eval(dataTable)));
+    FileTools[Text][WriteString](outputFile, sprintf("metadata := %s:\n", NODESortedString(eval(metadata))));
+    FileTools[Text][WriteString](outputFile, sprintf("dataTable := %s:\n", NODESortedString(eval(dataTable))));
 
     FileTools[Text][Close](outputFile);
 
