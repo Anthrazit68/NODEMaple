@@ -38,7 +38,7 @@ NODEFastenerPattern := module()
 	export CalculateForcesInConnection, SetComponentsCriticalLoadcase, SetVisibilityFastenerPattern, ModifyFastenerPattern, PlotResults, BeamsideForceDirection;
 
 	local GetPointlist, PointlistByGrid, PointlistByCircle, PointlistByText, PointlistRotate, PointlistGetCenter, EccentricMoment, ForcesInPoint, PointlistGeta12, 
-			GetNumberOfFastenerDefinitions, maxFIndexFastener, PointlistRemoveDuplicates, calculate_a, BlockShearPath, CheckPointInPolygon;
+			GetNumberOfFastenerDefinitions, maxFIndexFastener, PointlistRemoveDuplicates, calculate_a_compute, calculate_a_render, calculate_a_writecomponents, BlockShearPath, CheckPointInPolygon;
 
 	# Calculation of forces in fasteners in layout
 	# ============================================
@@ -116,7 +116,7 @@ NODEFastenerPattern := module()
 		distance := WhateverYouNeed["calculatedvalues"]["distance"];	
 		d_ := ConvertUnitfree("fastener_d", structure["fastener"]["fastener_d"], WhateverYouNeed);	# could d_ be false?
 
-		dist := distance["dist"]; 		# calculated in NODEFastenerPattern:-calculate_a
+		dist := distance["dist"]; 		# calculated in NODEFastenerPattern:-calculate_a_compute
 		segments := distance["segments"];
 		lvmax := 0;
 		llmin := 0;
@@ -259,20 +259,28 @@ NODEFastenerPattern := module()
 	end proc:
 
 
-	calculate_a := proc(WhateverYouNeed::table)			# calculate a-values according to EC5
-		description "Calculate a-values for timber constructions";
+	# calculate_a_compute / calculate_a_render
+	# Architecture Contract section 2.3, migration backlog item #1.
+	# calculate_a_compute is CORE: it only calculates and stores into
+	# WhateverYouNeed["calculatedvalues"]["distance"]. It never draws and never
+	# touches GUI components. For the drawing it stores plain data in
+	# distance["render"][<key>] = [startpoint coords, endpoint coords, label text, rotation (rad)],
+	# with <key> = "a1<beamindex>" ... "a4<beamindex>".
+	# calculate_a_render (PRESENTATION) turns that data into plot annotations,
+	# and calculate_a_writecomponents (PRESENTATION) writes the a-values to the sheet.
+	calculate_a_compute := proc(WhateverYouNeed::table)			# calculate a-values according to EC5
+		description "Calculate a-values for timber constructions (CORE, headless-safe)";
 		local i, j, fastenerPointlist, beamBoundarylines, beamBoundaryline, k, dist, dummy, dummy1, beamside, beamindex, warnings, distance, intPointL, intPointR, intPointS, intPointE, a1min, a2min,
-			segmentlist, segments, segm1, segm2, segm3, segm4, a1distance, a2distance, annotation1, annotation2, annotation3, annotation4, annotations, alpha_, parline,
+			segments, a1distance, a2distance, alpha_, parline, renderData,
 			a1_FastenersInRow, a1_row, a1_nFastenersInRow, a2_FastenersInColumn, a2_column, a2_nFastenersInColumn, distanceOfInterest;
 
 		warnings := WhateverYouNeed["warnings"];
 		beamBoundarylines := WhateverYouNeed["calculatedvalues"]["graphicsElements"]["beamBoundarylines"];
 		fastenerPointlist := WhateverYouNeed["calculatedvalues"]["graphicsElements"]["fastenerPointlist"];
 
-		dist := table();		
+		dist := table();
 		segments := table();
-		segmentlist := [];
-		annotations := {};
+		renderData := table();		# drawing data for calculate_a_render
 		a1_FastenersInRow := table();		# indexed table of a1_row elements
 		a1_nFastenersInRow := table();		# number of fasteners in row
 		a2_FastenersInColumn := table();	# indexed table of a2_column elements
@@ -285,7 +293,8 @@ NODEFastenerPattern := module()
 		# store calculated distance and segment
 		distance["dist"] := dist;
 		distance["segments"] := segments;
-		
+		distance["render"] := renderData;
+
 		# a1_row := {};	
 		# all fasteners in a specific row
 
@@ -371,28 +380,15 @@ NODEFastenerPattern := module()
 					if assigned(distance[cat("a4", beamindex)]) = false or convert(distance[cat("a4", beamindex)], 'unit_free') > min(evalf(dist[intPointL]), evalf(dist[intPointR])) then						
 						distance[cat("a4", beamindex)] := min(evalf(dist[intPointL]), evalf(dist[intPointR])) * Unit('mm');
 						if evalf(dist[intPointL]) < evalf(dist[intPointR]) then
-							segm4 := geometry:-segment(parse(cat("a4", beamindex)), op(segments[intPointL]));
-							
+							dummy := segments[intPointL]
 						else
-							segm4 := geometry:-segment(parse(cat("a4", beamindex)), op(segments[intPointR]));
+							dummy := segments[intPointR]
 						end if;
 						dummy1 := cat("a4", beamindex, "=", convert(round(convert(distance[cat("a4", beamindex)], 'unit_free')), string), "mm");
-						annotation4 := plots:-textplot([op(geometry:-coordinates(geometry:-midpoint(parse(cat("a4", beamindex, "M")), segm4))) , dummy1],
-								'align' = {'above', 'right'}, 'color' = "Blue", 'rotation' = alpha_);
-					end if;	
-	#				end if;					
+						renderData[cat("a4", beamindex)] := [geometry:-coordinates(dummy[1]), geometry:-coordinates(dummy[2]), dummy1, alpha_];
+					end if;
+	#				end if;
 				end do;
-				
-				if distance[cat("a4", beamindex)] <> 0 then
-					# segmentlist := [op(segmentlist), segm4('color' = "DarkGrey")];
-					try
-						geometry:-DefinedAs(segm4)
-					catch "wrong type of argument":
-						Alert("wrong type of argument, variable segm4: ", warnings, 5);
-						DEBUG();
-					end try;
-					annotations := annotations union {annotation4, Segment2Arrow(segm4)}
-				end if;
 
 			# a3: checking start and end sides
 			elif beamside = "S" then		
@@ -412,26 +408,20 @@ NODEFastenerPattern := module()
 					if assigned(distance[cat("a3", beamindex)]) = false or convert(distance[cat("a3", beamindex)], 'unit_free') > min(evalf(dist[intPointS]), evalf(dist[intPointE])) then						
 						distance[cat("a3", beamindex)] := min(evalf(dist[intPointS]), evalf(dist[intPointE])) * Unit('mm');
 						if evalf(dist[intPointS]) < evalf(dist[intPointE]) then
-							segm3 := geometry:-segment(parse(cat("a3", beamindex)), op(segments[intPointS]));
+							dummy := segments[intPointS];
 							distance[cat("a3", beamindex, "side")] := "S"		# need to store which side has shortest distance for calculation of block shear
-							
+
 						else
-							segm3 := geometry:-segment(parse(cat("a3", beamindex)), op(segments[intPointE]));
+							dummy := segments[intPointE];
 							distance[cat("a3", beamindex, "side")] := "E"		# need to store which side has shortest distance for calculation of block shear
 						end if;
 						dummy1 := cat("a3", beamindex, "=", convert(round(convert(distance[cat("a3", beamindex)], 'unit_free')), string), "mm");
-						annotation3 := plots:-textplot([op(geometry:-coordinates(geometry:-midpoint(parse(cat("a3", beamindex, "M")), segm3))) , dummy1],
-								'align' = {'above', 'right'}, 'color' = "Blue", 'rotation' = alpha_);
-					end if;	
+						renderData[cat("a3", beamindex)] := [geometry:-coordinates(dummy[1]), geometry:-coordinates(dummy[2]), dummy1, alpha_];
+					end if;
 
-	#				end if;					
+	#				end if;
 
 				end do;
-				
-				if distance[cat("a3", beamindex)] <> 0 then
-					# segmentlist := [op(segmentlist), segm3('color' = "DarkGrey")];
-					annotations := annotations union {annotation3, Segment2Arrow(segm3)}
-				end if;
 								
 			end if;
 			
@@ -516,10 +506,8 @@ NODEFastenerPattern := module()
 									
 								distance[cat("a1", beamindex)] := a1distance * Unit('mm');
 								distance[cat("a1", beamindex, "_fastener")] := {i, k};
-								segm1 := geometry:-segment(parse(cat("a1", beamindex)), fastenerPointlist[i], parse(cat("a1_", beamBoundaryline, i, k)));
 								dummy1 := cat("a1", beamindex, "=", convert(round(convert(distance[cat("a1", beamindex)], 'unit_free')), string), "mm");
-								annotation1 := plots:-textplot([op(geometry:-coordinates(geometry:-midpoint(parse(cat("a1", beamindex, "M")), segm1))) , dummy1],
-										'align' = {'above', 'right'}, 'color' = "Blue", 'rotation' = alpha_);
+								renderData[cat("a1", beamindex)] := [geometry:-coordinates(fastenerPointlist[i]), geometry:-coordinates(parse(cat("a1_", beamBoundaryline, i, k))), dummy1, alpha_];
 
 							# add point to list of points which have minimum distance to another point
 							elif convert(distance[cat("a1", beamindex)], 'unit_free') = a1distance then
@@ -547,10 +535,8 @@ NODEFastenerPattern := module()
 									
 								distance[cat("a2", beamindex)] := a2distance * Unit('mm');
 								distance[cat("a2", beamindex, "_fastener")] := {i, k};
-								segm2 := geometry:-segment(parse(cat("a2", beamindex)), fastenerPointlist[k], parse(cat("a1_", beamBoundaryline, i, k)));
 								dummy1 := cat("a2", beamindex, "=", convert(round(convert(distance[cat("a2", beamindex)], 'unit_free')), string), "mm");
-								annotation2 := plots:-textplot([op(geometry:-coordinates(geometry:-midpoint(parse(cat("a2", beamindex, "M")), segm2))) , dummy1],
-										'align' = {'above', 'right'}, 'color' = "Blue", 'rotation' = alpha_);
+								renderData[cat("a2", beamindex)] := [geometry:-coordinates(fastenerPointlist[k]), geometry:-coordinates(parse(cat("a1_", beamBoundaryline, i, k))), dummy1, alpha_];
 
 							# add point to list of points which have minimum distance to another point
 							elif convert(distance[cat("a2", beamindex)], 'unit_free') = a2distance then
@@ -565,18 +551,7 @@ NODEFastenerPattern := module()
 					a2_FastenersInColumn[cat(beamindex, i)] := a2_column;
 									
 				end do;	# fastenerpointlist
-
-				# graphics annotations
-				if assigned(distance[cat("a1", beamindex)]) and distance[cat("a1", beamindex)] <> 0 then
-					# segmentlist := [op(segmentlist), segm1('color' = "DarkGrey")];
-					annotations := annotations union {annotation1, Segment2Arrow(segm1)}
-				end if;
-
-				if assigned(distance[cat("a2", beamindex)]) and distance[cat("a2", beamindex)] <> 0 then
-					# segmentlist := [op(segmentlist), segm2('color' = "DarkGrey")];
-					annotations := annotations union {annotation2, Segment2Arrow(segm2)}
-				end if;				
-			end if;			
+			end if;		
 			
 		end do; # beamboundaryline
 
@@ -772,25 +747,68 @@ NODEFastenerPattern := module()
 		distance["h_e"] := h_e;					# calculated distance h_e
 		distance["h_e_index"] := h_e_index;			# row index of h_e row
 
-		# write calculated values to document
-		if WhateverYouNeed["calculations"]["suppress_gui"] = false then
-			for i in {"1", "2", "steel"} do		# beams
-				for k in {"1", "2", "3", "4"} do	# distance
-					dummy := cat("a", k, i);
-					if ComponentExists(cat("TextArea_", dummy)) and GetProperty(cat("TextArea_", dummy), 'enabled') = "true" then
-						if assigned(WhateverYouNeed["calculatedvalues"]["distance"][dummy]) then
-							SetProperty(cat("TextArea_", dummy), 'visible', "true");
-							SetProperty(cat("TextArea_", dummy), 'value', round(convert(WhateverYouNeed["calculatedvalues"]["distance"][dummy], 'unit_free')))
-						else
-							SetProperty(cat("TextArea_", dummy), 'visible', "false")
-						end if;				
-					end if;
-				end do;			
-			end do;
+		return NULL		# all results are stored in WhateverYouNeed["calculatedvalues"]["distance"]
+	end proc:
+
+
+	calculate_a_render := proc(WhateverYouNeed::table)::set;
+		description "Build plot annotations for a-values from data stored by calculate_a_compute (PRESENTATION)";
+		local distance, renderData, key, rec, annotations, pStart, pEnd, segm, midpoint;
+
+		if WhateverYouNeed["calculations"]["suppress_gui"] <> false then
+			return {}
 		end if;
 
-		#check 		
+		annotations := {};
+		distance := WhateverYouNeed["calculatedvalues"]["distance"];
+
+		if not assigned(distance["render"]) then
+			return annotations
+		end if;
+		renderData := distance["render"];
+
+		for key in indices(renderData, 'nolist') do
+			# only draw a-values that exist and are not zero (same rule as before the split)
+			if assigned(distance[key]) and distance[key] <> 0 then
+				rec := renderData[key];		# [start coords, end coords, label, rotation]
+				geometry:-point(pStart, rec[1]);
+				geometry:-point(pEnd, rec[2]);
+				geometry:-segment(segm, pStart, pEnd);
+				midpoint := (rec[1] + rec[2]) / 2;
+				annotations := annotations union {
+					plots:-textplot([op(midpoint), rec[3]], 'align' = {'above', 'right'}, 'color' = "Blue", 'rotation' = rec[4]),
+					Segment2Arrow(segm)
+				}
+			end if;
+		end do;
+
 		return annotations
+	end proc:
+
+
+	calculate_a_writecomponents := proc(WhateverYouNeed::table)
+		description "Write calculated a-values to the sheet's TextArea components (PRESENTATION)";
+		local i, k, dummy;
+
+		if WhateverYouNeed["calculations"]["suppress_gui"] <> false then
+			return NULL
+		end if;
+
+		for i in {"1", "2", "steel"} do		# beams
+			for k in {"1", "2", "3", "4"} do	# distance
+				dummy := cat("a", k, i);
+				if ComponentExists(cat("TextArea_", dummy)) and GetProperty(cat("TextArea_", dummy), 'enabled') = "true" then
+					if assigned(WhateverYouNeed["calculatedvalues"]["distance"][dummy]) then
+						SetProperty(cat("TextArea_", dummy), 'visible', "true");
+						SetProperty(cat("TextArea_", dummy), 'value', round(convert(WhateverYouNeed["calculatedvalues"]["distance"][dummy], 'unit_free')))
+					else
+						SetProperty(cat("TextArea_", dummy), 'visible', "false")
+					end if;
+				end if;
+			end do;
+		end do;
+
+		return NULL
 	end proc:
 
 
@@ -1980,7 +1998,9 @@ NODEFastenerPattern := module()
 				if CheckPointInPolygon(WhateverYouNeed) then		# check if fasteners are inside of parts
 
 					if WhateverYouNeed["calculations"]["calculationtype"] = "NS-EN 1995-1-1, Section 8: Fasteners" then
-						annotations_a := calculate_a(WhateverYouNeed);			# calculate a-values according to EC5, builds distance tables - REQUIRED HEADLESS
+						calculate_a_compute(WhateverYouNeed);				# CORE: calculate a-values according to EC5, builds distance tables - REQUIRED HEADLESS
+						calculate_a_writecomponents(WhateverYouNeed);		# PRESENTATION: write a-values to sheet (returns at once when suppress_gui)
+						annotations_a := calculate_a_render(WhateverYouNeed);	# PRESENTATION: plot annotations (empty set when suppress_gui)
 						displayBlockShear := BlockShearPath(WhateverYouNeed);	# calculate BlockShear
 					end if;					
 					# geometryList := [op(geometryList), op(segmentlist)];
