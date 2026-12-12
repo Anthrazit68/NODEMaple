@@ -170,19 +170,28 @@ it is the first customer of this architecture).
 ### 5.1 Branch model — trunk-based, short-lived branches
 
 - `main` is always buildable and always passes the regression suite.
-- Work happens on short-lived feature/fix branches off `main`:
-  `fix/<ticket>-<slug>` or `mig/<n>-<procname>` (migration items).
+- Development happens on a **campaign branch** (e.g. `COP-9-Milan`),
+  branched from `main`. The campaign branch merges into `main` when the
+  campaign's release is cut (§5.3).
+- Work happens on short-lived feature/fix branches off the **active
+  campaign branch**, and merges back into it:
+  `fix/<ticket>-<slug>`, `mig/<n>-<procname>` (migration items) or
+  `build/<slug>` / `docs/<slug>` (tooling and documentation).
 - A branch lives **days, not weeks** — small migrations (one backlog item
   or one bugfix) merge quickly; long-lived branches are where merge hell
   and stale-mla drift breed (we have lived this).
 - One migration backlog item per branch — sized so review is tractable.
+- The merged branch is deleted; the campaign branch is pushed to the
+  server after each merge (it is the backup).
 
-### 5.2 Merge into main — Definition of Merged
+### 5.2 Definition of Merged
 
-A pull request merges only when ALL hold:
+Applies to every merge into the campaign branch and into `main`.
+A branch merges only when ALL hold:
 
-1. **Clean build** of the library set (all `.maple` build files) with zero
-   new warnings in touched procs.
+1. **Clean build** of the library set with zero new warnings in touched
+   procs: `NODELibrary\build.ps1` green (every library built and every
+   module verified in a fresh cmaple session).
 2. **Layer gate green** (§3 grep) — no new forbidden symbols in CORE.
 3. **Regression baselines to the digit**, using the harness:
    - 12× Limtreboka ULS examples via XMLRunner, zero errors, etas
@@ -195,9 +204,19 @@ A pull request merges only when ALL hold:
    PRESENTATION (headless suites can't catch render regressions).
 6. **Post-deploy showstat/probe ritual** performed by the merger
    (§3) — the .mla actually deployed is what was reviewed.
-7. Peer review per team norm — no self-merge of calculation-logic changes
-   (numbers carry engineering liability; a second pair of eyes is a
-   safety measure, not bureaucracy).
+7. **Independent check of calculation-logic changes.** Calculation code
+   is maintained by a single engineer, so there is no second human
+   reviewer. Instead, numbers carry engineering liability, and the check
+   must be independent of the person (or tool) that wrote the change:
+   - the baselines in point 3 are re-run *after* the change and the
+     results are recorded in the merge commit message (values, not
+     "passed");
+   - any change in a recorded value must be explained in the commit
+     message as an intended correction — otherwise the merge stops;
+   - an AI-assisted code review of the diff (e.g. `/code-review`) is
+     run for calculation-logic changes, and its findings are resolved
+     or explicitly dismissed before merging.
+   If a second engineer joins, peer review replaces the AI review.
 
 ### 5.3 When to cut a release (tag on main)
 
@@ -247,6 +266,16 @@ Releases are **capability- or milestone-based, not calendar-based**:
 - **Baselines-to-the-digit (§5.2):** the Limtreboka 12 + C1 numbers
   turned refactoring debates into measurements. Curved example 8 (real
   k_64 factors) is the canary for factor-dependent paths.
+
+---
+
+## 7. Amendments
+
+| Date | Section | Change | Reason |
+|---|---|---|---|
+| 2026-12-12 | §5.1 | Branch from the active campaign branch, not `main`; push after each merge | Actual workflow: campaign branches (`COP-n-<city>`) collect work and merge to `main` at release |
+| 2026-12-12 | §5.2.1 | Clean build = `build.ps1` green | Command-line build added (`NODELibrary/build/*.mpl`, `build.ps1`) |
+| 2026-12-12 | §5.2.7 | Peer review replaced by recorded baselines + AI-assisted review | Single maintainer of calculation code; no second reviewer available |
 
 ---
 
