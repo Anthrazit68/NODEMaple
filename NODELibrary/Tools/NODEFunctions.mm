@@ -489,26 +489,36 @@ NODEFunctions := module()
 
 
 	disableTextAreaEtaMax := proc(WhateverYouNeed::table)
-		description "Disable TextArea for etamax, showing that results are not updated";
-		local dummy;
+		description "Grey out all envelope (max) utilization fields: they no longer match the current input";
+		local keys, k, c;
 
-		if type(WhateverYouNeed["results"]["etamax"], table) then
-			
-			for dummy in indices(WhateverYouNeed["results"]["eta"], 'nolist') do			# need to use eta indices, as etamax probably are not calculated yet
-				
-				if ComponentExists(cat("TextArea_eta", dummy, "_max")) then
-					SetProperty(cat("TextArea_eta", dummy, "_max"), 'enabled', "false");							
-				end if;
-				
-			end do;
-
-		else
-			
-			if ComponentExists("TextArea_etamax") then
-				SetProperty("TextArea_etamax", 'enabled', "false");
-			end if;
-			
+		if not NODEPresentation:-GuiActive() then		# nothing to grey out without a GUI
+			return NULL
 		end if;
+
+		# Field names are cat("TextArea_eta", key, "_max"). The stored envelope may already be
+		# reset (e.g. after XML import) while the sheet still shows the old values, so also use
+		# the known field keys of the sheets (NODETimber.maple, 2026-12-13) and the current eta keys.
+		keys := {"62net", "812", "814", "832", "833", "AnnexA", "BoltSteel", "FaxR", "Ft90",
+			"tau_corner", "tau_efd", "tau_max", "max"};
+		if type(WhateverYouNeed["results"]["etamax"], table) then
+			keys := keys union {indices(WhateverYouNeed["results"]["etamax"], 'nolist')}
+		end if;
+		if type(WhateverYouNeed["results"]["eta"], table) then
+			keys := keys union {indices(WhateverYouNeed["results"]["eta"], 'nolist')}
+		end if;
+
+		for k in keys do
+			c := cat("TextArea_eta", k, "_max");
+			if ComponentExists(c) then
+				SetProperty(c, 'enabled', "false")
+			end if;
+		end do;
+
+		if ComponentExists("TextArea_etamax") then
+			SetProperty("TextArea_etamax", 'enabled', "false");
+		end if;
+		return NULL
 	end proc: 
 
 

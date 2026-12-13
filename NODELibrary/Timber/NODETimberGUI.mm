@@ -212,6 +212,7 @@ NODETimberGUI := module()
             elif action = "calculation" or calculations["autocalc"] then
                 
                 # when running calculation of singular loadcase, global utilization values might not be correct anymore
+                disableTextAreaEtaMax(WhateverYouNeed);	# grey out all envelope fields, incl. per-check max
                 SetProperty("TextArea_etamax_max", 'enabled', "false");
                 SetProperty("TextArea_loadcaseMax", 'enabled', "false");
                 SetProperty("TextArea_warningsAll", 'enabled', "false");			
@@ -667,6 +668,7 @@ NODETimberGUI := module()
 
                 # when running calculation of singular loadcase, global utilization values might not be correct anymore
                 if calculations["suppress_gui"] = false then
+                    disableTextAreaEtaMax(WhateverYouNeed);	# grey out all envelope fields, incl. per-check max
                     SetProperty("TextArea_etamax_max", 'enabled', "false");
                     SetProperty("TextArea_loadcaseMax", 'enabled', "false");
                     SetProperty("TextArea_warningsAll", 'enabled', "false");
