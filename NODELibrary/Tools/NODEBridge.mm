@@ -1,0 +1,374 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Copyright (C) 2026 Andreas Zieritz
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details: https://www.gnu.org/licenses/gpl-3.0.txt
+
+# ============================================================================
+# NODEBridge - headless entry points for Grasshopper and scripts (backlog #11)
+# ============================================================================
+# One fresh cmaple process per run. The Python side (Grasshopper components,
+# XML runner) only passes values in and parses the output lines; everything
+# Maple-side lives here, so it is rebuilt with the libraries instead of being
+# copied into every Grasshopper component.
+#
+#   Session(calculationtype)          headless start of a calculation type
+#   ImportXML(file)                   XML import + parse check + member data
+#   RunLoadcases(names)               loadcase loop, prints the REC lines
+#   ExportXML(file)                   save the session to XML
+#   RunXML(file, calculationtype)     Session + ImportXML + RunLoadcases
+#
+# Output grammar (one line each, parsed by the Python side):
+#   REC|lv|text|<loadvariables>       REC|template|<key>|<value>
+#   REC|lcorder|text|<names>          REC|lc|<lc>|etamax|<eta>
+#   REC|eta|<lc>|<code>|<eta>         REC|code|<lc>|<code>|-
+#   REC|summary|etamax|<eta>          REC|summary|governingloadcase|<lc>
+#   REC|summary|governingcode|<code>  REC|summary|failed|<n>
+#   ERR|<message>                     DBG|<anything>
+#
+# Governing check of a loadcase: highest eta; on equal etas the
+# alphabetically first check code (fixed rule - the order of Maple table
+# indices is not stable, so without it the reported code could change
+# between runs). Governing loadcase: highest eta_max; on equal values the
+# first loadcase in sorted order.
+#
+# Calculation-type procedures live in other libraries (Timber, ...), which
+# are built after Utils: they are called by name through Call(), resolved
+# only when the bridge runs.
+# ============================================================================
+
+NODEBridge := module()
+
+	description "Headless entry points for Grasshopper and scripts";
+	option package;
+
+	export Session, ImportXML, RunLoadcases, ExportXML, RunXML, Registry;
+
+	local Call, PrepareEC5_6, PrepareEC5_8, ParseCheck, GoverningCheck;
+
+	# --------------------------------------------------------------------------
+	# Per calculation type:
+	#   init      - sheet-specific init after LibInitCommon (also fills the
+	#               loadvariables)
+	#   prepare   - after import: rebuild material/section data from the
+	#               catalogue by name (imported tables are string shells)
+	#   main      - per-loadcase calculation
+	#   action    - argument for main
+	#   batch     - value of calculatingAllLoadcases during the loop
+	#               (EC5-8: false, so the geometry of a single run is built)
+	#   material  - WhateverYouNeed["material"]
+	# --------------------------------------------------------------------------
+	Registry := table([
+		"NS-EN 1995-1-1, Section 6: Ultimate limit state design principles" = table([
+			"init" = "NODETimberGUI:-InitSpecific_EC5_6",
+			"prepare" = 'PrepareEC5_6',
+			"main" = "NODETimberGUI:-Main_EC5_6",
+			"action" = "CalculateAllLoadcases",
+			"batch" = true,
+			"material" = "timber"
+		]),
+		"NS-EN 1995-1-1, Section 8: Fasteners" = table([
+			"init" = "NODETimberGUI:-InitSpecific_EC5_8",
+			"prepare" = 'PrepareEC5_8',
+			"main" = "NODETimberGUI:-Main_EC5_8",
+			"action" = "calculation",
+			"batch" = false,
+			"material" = "timber"
+		])
+	]);
+
+	# call a procedure of another library by its full name
+	Call := proc(pname::string)
+		local p;
+		p := parse(pname);
+		if not type(eval(p), procedure) then
+			error "procedure %1 not available - is its library loaded?", pname;
+		end if;
+		return eval(p)(_rest);
+	end proc;
+
+
+	# --------------------------------------------------------------------------
+	# Headless start of one calculation type in a fresh session.
+	# --------------------------------------------------------------------------
+	Session := proc(calculationtype::string)
+		global WhateverYouNeed;
+		local reg;
+
+		if not assigned(Registry[calculationtype]) then
+			error "calculation type not supported by NODEBridge: %1 (supported: %2)",
+			      calculationtype, map(op, [indices(Registry)]);
+		end if;
+		reg := Registry[calculationtype];
+
+		WhateverYouNeed := table();
+		# headless marker: set BEFORE LibInitCommon, which then takes the full
+		# loadvariables list instead of detecting sheet components
+		WhateverYouNeed["headless"] := true;
+		NODEFunctions:-LibInitCommon(WhateverYouNeed, calculationtype);
+		if not assigned(WhateverYouNeed["warnings"]) then
+			error "LibInitCommon did not initialize WhateverYouNeed";
+		end if;
+		Call(reg["init"]);
+		WhateverYouNeed["calculations"]["suppress_gui"] := true;
+		WhateverYouNeed["material"] := reg["material"];
+		WhateverYouNeed["bridge"] := calculationtype;
+
+		if not assigned(WhateverYouNeed["calculations"]["loadvariables"])
+		   or nops(WhateverYouNeed["calculations"]["loadvariables"]) = 0 then
+			error "loadvariables empty after init - headless branch of LibInitCommon not active";
+		end if;
+		printf("REC|lv|text|%s\n",
+		       StringTools:-Join(sort(convert(WhateverYouNeed["calculations"]["loadvariables"], list)), ","));
+		return true;
+	end proc;
+
+
+	# --------------------------------------------------------------------------
+	# XML import (filename given -> no dialog), parse check, member data.
+	# --------------------------------------------------------------------------
+	ImportXML := proc(filename::string)
+		global WhateverYouNeed;
+		local storeitems, dummy, ok;
+
+		if not FileTools:-Exists(filename) then
+			error "XML file not found: %1", filename;
+		end if;
+		if not assigned(WhateverYouNeed["bridge"]) then
+			error "no session - call NODEBridge:-Session first";
+		end if;
+
+		storeitems := {};
+		for dummy in WhateverYouNeed["componentvariables"]["var_storeitems"] do
+			if searchtext("/", dummy) > 0 then
+				storeitems := storeitems union {StringTools:-Split(dummy, "/")[1]};
+			else
+				storeitems := storeitems union {dummy};
+			end if;
+		end do;
+
+		ok := NODEXML:-XMLImport(storeitems minus {"material"}, WhateverYouNeed, filename);
+		if ok = false then
+			error "XML import unsuccessful: %1", filename;
+		end if;
+
+		ParseCheck();
+		Registry[WhateverYouNeed["bridge"]]["prepare"]();
+		return true;
+	end proc;
+
+
+	# --------------------------------------------------------------------------
+	# Fail loudly if an imported loadcase field is still a numeric-looking
+	# string (missing loadvariable). "name" is always a string and may look
+	# numeric (NTNU loadcases are named "13", "14", ...).
+	# --------------------------------------------------------------------------
+	ParseCheck := proc()
+		global WhateverYouNeed;
+		local lc, f, k, v, unparsed;
+		unparsed := 0;
+		for lc in [indices(WhateverYouNeed["calculations"]["loadcases"], 'nolist')] do
+			f := WhateverYouNeed["calculations"]["loadcases"][lc];
+			for k in [indices(f, 'nolist')] do
+				v := f[k];
+				if k <> "name" and type(v, string) and StringTools:-RegMatch("^[ ]*[-+]?[0-9.]", v) then
+					printf("ERR|unparsedfield|%s|%a|%s\n", lc, k, v);
+					unparsed := unparsed + 1;
+				end if;
+			end do;
+		end do;
+		if unparsed > 0 then
+			error "%1 loadcase field(s) imported as unparsed numeric strings - loadvariables incomplete", unparsed;
+		end if;
+	end proc;
+
+
+	# --------------------------------------------------------------------------
+	# EC5-6: rebuild the active material and section from the catalogue.
+	# --------------------------------------------------------------------------
+	PrepareEC5_6 := proc()
+		global WhateverYouNeed;
+		local aset, am, as_;
+		aset := WhateverYouNeed["calculations"]["activesettings"];
+		am := aset["activematerial"];
+		as_ := aset["activesection"];
+		if not assigned(WhateverYouNeed["materials"][am]) then
+			error "active material %1 not in file", am;
+		end if;
+		if not assigned(WhateverYouNeed["sections"][as_]) then
+			error "active section %1 not in file", as_;
+		end if;
+		Call("NODETimberEN1995:-GetMaterialdata", am, WhateverYouNeed);
+		if not assigned(WhateverYouNeed["materialdata"]["name"]) then
+			error "GetMaterialdata failed for %1 (catalogue?)", am;
+		end if;
+		Call("NODETimberEN1995:-GetSectiondata", as_, WhateverYouNeed);
+		if not assigned(WhateverYouNeed["sectiondata"]["name"]) then
+			error "GetSectiondata failed for %1 (catalogue?)", as_;
+		end if;
+		WhateverYouNeed["materials"][am] := eval(WhateverYouNeed["materialdata"]);
+		WhateverYouNeed["sections"][as_] := eval(WhateverYouNeed["sectiondata"]);
+		printf("REC|template|material|%s\n", am);
+		printf("REC|template|section|%s\n", as_);
+	end proc;
+
+
+	# --------------------------------------------------------------------------
+	# EC5-8: rebuild members 1/2 (and the steel part) from the catalogue into
+	# materialdataAll/sectiondataAll per part.
+	# --------------------------------------------------------------------------
+	PrepareEC5_8 := proc()
+		global WhateverYouNeed;
+		local aset, idx, am, as_;
+		aset := WhateverYouNeed["calculations"]["activesettings"];
+		for idx in ["1", "2"] do
+			am := aset[cat("activematerial", idx)];
+			as_ := aset[cat("activesection", idx)];
+			Call("NODETimberEN1995:-GetMaterialdata", am, WhateverYouNeed);
+			if not assigned(WhateverYouNeed["materialdata"]["name"]) then
+				error "GetMaterialdata failed for member %1: %2", idx, am;
+			end if;
+			WhateverYouNeed["materialdataAll"][idx] := eval(WhateverYouNeed["materialdata"]);
+			WhateverYouNeed["materials"][am] := eval(WhateverYouNeed["materialdata"]);
+			Call("NODETimberEN1995:-GetSectiondata", as_, WhateverYouNeed);
+			if not assigned(WhateverYouNeed["sectiondata"]["name"]) then
+				error "GetSectiondata failed for member %1: %2", idx, as_;
+			end if;
+			WhateverYouNeed["sectiondataAll"][idx] := eval(WhateverYouNeed["sectiondata"]);
+			WhateverYouNeed["sections"][as_] := eval(WhateverYouNeed["sectiondata"]);
+		end do;
+		# steel part (not yet validated against a steel example such as C4)
+		if assigned(aset["activematerialsteel"]) then
+			Call("NODETimberEN1995:-GetMaterialdata", aset["activematerialsteel"], WhateverYouNeed);
+			WhateverYouNeed["materialdataAll"]["steel"] := eval(WhateverYouNeed["materialdata"]);
+			Call("NODETimberEN1995:-GetSectiondata", aset["activesectionsteel"], WhateverYouNeed);
+			WhateverYouNeed["sectiondataAll"]["steel"] := eval(WhateverYouNeed["sectiondata"]);
+		end if;
+		printf("REC|template|material1|%s\n", aset["activematerial1"]);
+		printf("REC|template|material2|%s\n", aset["activematerial2"]);
+	end proc;
+
+
+	# highest eta; equal etas -> alphabetically first code
+	GoverningCheck := proc(etatab::table)
+		local codes, best, k;
+		codes := sort(map(convert, remove(`=`, [indices(etatab, 'nolist')], "max"), string));
+		best := "";
+		for k in codes do
+			if best = "" or evalf(etatab[k]) > evalf(etatab[best]) then
+				best := k;
+			end if;
+		end do;
+		return best;
+	end proc;
+
+
+	# --------------------------------------------------------------------------
+	# Loadcase loop. names: the loadcases to run, [] = all (sorted).
+	# Returns the number of failed loadcases.
+	# --------------------------------------------------------------------------
+	RunLoadcases := proc(names::list := [])
+		global WhateverYouNeed;
+		local reg, lcnames, lcname, etatab, emax, code, k,
+		      overallmax, maxlc, maxcode, failed;
+
+		if not assigned(WhateverYouNeed["bridge"]) then
+			error "no session - call NODEBridge:-Session first";
+		end if;
+		reg := Registry[WhateverYouNeed["bridge"]];
+
+		if names = [] then
+			lcnames := sort([indices(WhateverYouNeed["calculations"]["loadcases"], 'nolist')]);
+		else
+			lcnames := names;
+		end if;
+		printf("REC|lcorder|text|%s\n", StringTools:-Join(map(convert, lcnames, string), ","));
+		if nops(lcnames) = 0 then
+			error "no loadcases to run";
+		end if;
+
+		overallmax := 0; maxlc := ""; maxcode := ""; failed := 0;
+		WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := reg["batch"];
+		try
+			for lcname in lcnames do
+				if not assigned(WhateverYouNeed["calculations"]["loadcases"][lcname]) then
+					printf("ERR|loadcase %s not defined\n", lcname);
+					failed := failed + 1;
+					next;
+				end if;
+				printf("DBG|lc|%s|loaded\n", lcname);
+				WhateverYouNeed["calculations"]["activesettings"]["activeloadcase"] := lcname;
+				try
+					Call(reg["main"], reg["action"]);
+					etatab := eval(WhateverYouNeed["results"]["eta"]);
+					emax := evalf(etatab["max"]);
+					printf("REC|lc|%s|etamax|%a\n", lcname, emax);
+					for k in [indices(etatab, 'nolist')] do
+						if k <> "max" then
+							printf("REC|eta|%s|%s|%a\n", lcname, k, evalf(etatab[k]));
+						end if;
+					end do;
+					code := GoverningCheck(etatab);
+					printf("REC|code|%s|%s|-\n", lcname, code);
+					if emax > overallmax then
+						overallmax := emax; maxlc := lcname; maxcode := code;
+					end if;
+				catch:
+					printf("ERR|calculation failed for %s: %a\n", lcname, [lastexception]);
+					printf("DBG|etadump|%a\n", eval(WhateverYouNeed["results"]["eta"]));
+					failed := failed + 1;
+				end try;
+				if NODEFunctions:-MASTERALARM(WhateverYouNeed["warnings"]) then
+					printf("ERR|fatal warning in loadcase %s\n", lcname);
+					break;
+				end if;
+				# batch value again: the main procedure may reset the flag
+				WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := reg["batch"];
+			end do;
+		finally
+			WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false;
+		end try;
+
+		if maxlc <> "" then
+			WhateverYouNeed["calculations"]["activesettings"]["activeloadcase"] := maxlc;
+		end if;
+		printf("REC|summary|etamax|%a\n", overallmax);
+		printf("REC|summary|governingloadcase|%s\n", maxlc);
+		printf("REC|summary|governingcode|%s\n", maxcode);
+		printf("REC|summary|failed|%d\n", failed);
+		return failed;
+	end proc;
+
+
+	ExportXML := proc(filename::string)
+		global WhateverYouNeed;
+		NODEXML:-XMLFileInOut("export", WhateverYouNeed, filename);
+		printf("REC|saved|text|%s\n", filename);
+		return true;
+	end proc;
+
+
+	# --------------------------------------------------------------------------
+	# Whole XML run; every error ends as one ERR line instead of a Maple error.
+	# --------------------------------------------------------------------------
+	RunXML := proc(filename::string, calculationtype::string)
+		try
+			Session(calculationtype);
+			ImportXML(filename);
+			RunLoadcases();
+		catch:
+			printf("ERR|%s\n", StringTools:-FormatMessage(lastexception[2..-1]));
+			return false;
+		end try;
+		return true;
+	end proc;
+
+end module:

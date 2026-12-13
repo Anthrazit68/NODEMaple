@@ -13,7 +13,7 @@
 #                        (mandatory when run=True)
 #   calculationtype  : text,    item access   - "" (default) = use the
 #                        file's single calculation type (auto);
-#                        a REGISTRY key = select that type when the file
+#                        a SUPPORTED type = select that type when the file
 #                        holds several calculation positions
 #   loadcase_filter   : text,    item access   - "" = run all loadcases
 #                        in the file; else comma-separated loadcase
@@ -41,47 +41,18 @@
 #                         parse-quality lines and DBG|etadump on
 #                         per-loadcase failure)
 #
-# ARCHITECTURE:
-#   1. loadvariables: owned by LibInitCommon. This runner sets
-#      WhateverYouNeed["headless"] := true BEFORE LibInitCommon, whose
-#      headless branch then takes the full variable list instead of its
-#      ComponentExists detection loop (which finds nothing headlessly).
-#   2. Material/section data: the XML only carries NAMES plus raw
-#      attribute strings - XMLRead parses numerics ONLY in the
-#      calculations chapter, so the imported materials/sections tables
-#      are string shells. The REAL data is rebuilt FROM THE CATALOGUE
-#      by name, exactly like the interactive runAfterXMLImport loop and
-#      the proven TimberDesignCheck script:
-#          NODETimberEN1995:-GetMaterialdata(name, WYN)
-#          NODETimberEN1995:-GetSectiondata(name, WYN)
-#      Consequence: headless runs support catalogue materials/sections
-#      only (same as the interactive path, which also discards the raw
-#      imported values in favour of the catalogue).
-#   3. Loadcase data comes parsed from the import (units attached),
-#      tripwired by the DBG|typeof diagnostic below. The tripwire
-#      EXCLUDES the "name" field: loadcase names may legitimately look
-#      numeric (NTNU examples use "13", "14", "6", "8") - learned on
-#      the first EC5-8 run.
-#   4. k_64 factors (tapered/curved, 6.4): computed by Main_EC5_6 for
-#      every loadcase since backlog #10. Before, only the GUI reader
-#      computed them and headless runs had to call calculate_k_64
-#      explicitly (without it the Limtreboka Moment loadcase died with
-#      "unable to decide a single unambiguous min or max value").
+# ARCHITECTURE (backlog #11a):
+#   The Maple side is one call, NODEBridge:-RunXML(file, calculationtype),
+#   in the Utils library (Tools/NODEBridge.mm). It starts the headless
+#   session, imports the file, rebuilds the member data from the catalogue,
+#   runs the loadcases and prints the REC|/ERR|/DBG| lines parsed below.
+#   This script only validates the inputs, starts cmaple and parses the
+#   output - so it rarely needs updating when the libraries change.
 #
-# Calculation-type differences are confined to the REGISTRY below:
-#   init proc, post-import hook, main dispatch call, eta results table.
-#
-# Supported types (REGISTRY):
-#   - NS-EN 1995-1-1, Section 6: ULS .............. VALIDATED: all 12
-#     Limtreboka examples, zero errors; example 8 (curved, real k_64
-#     factors) confirmed correct against the interactive run
-#   - NS-EN 1995-1-1, Section 8: Fasteners ........ member data rebuilt
-#     from catalogue into materialdataAll/sectiondataAll; dispatch action
-#     "calculation" per loadcase, batch gate FALSE; post-import geometry
-#     audit still pending. VALIDATED 2026-12-13 against the interactive
-#     baseline (C1: max 1.8115, 62net 1.5291, loadcase 13; loadcases 6
-#     and 8 also match). Per-loadcase etas are read from results["eta"]
-#     (results["etamax"] is only filled by "Calculate all loadcases").
+# Supported types: SUPPORTED below, mirroring NODEBridge:-Registry.
+#   - NS-EN 1995-1-1, Section 6: ULS .... VALIDATED: Limtreboka examples
+#   - NS-EN 1995-1-1, Section 8: Fasteners .. VALIDATED: NTNU C1 baseline
+#     (max 1.8115, 62net 1.5291, loadcase 13)
 #
 # Known limitations (inherited, documented):
 #   - Multi-position files: the calculationtype input selects the type,
@@ -155,106 +126,13 @@ def mstr(s):
 
 
 # ---------------------------------------------------------------------------
-# Per-calculation-type registry
-# ---------------------------------------------------------------------------
-# calctype : (InitProc, hook, dispatch, eta table, flag)
-#   init_proc - sheet-specific skeleton init, after LibInitCommon.
-#               This is ALSO where the sheet populates loadvariables
-#               (union in InitSpecific, on top of the LibInitCommon base).
-#   hook      - generated Maple lines AFTER import, BEFORE k_64 and the
-#               loop. The hook rebuilds material/section DATA from the
-#               catalogue by NAME (GetMaterialdata/GetSectiondata) -
-#               the raw imported tables are string shells and must
-#               never be used as calculation input.
-#   dispatch  - per-loadcase main call (lcname in scope). "calculation"
-#               = full single-loadcase run; "CalculateAllLoadcases" =
-#               batch with geometry gate ON (beam sheet only - EC5-8
-#               batch mode skips distance-table population, the
-#               28-Nov failure mode)
-#   eta_table - where the dispatch writes per-check etas; table
-#               INDICES are the check codes, "max" is the maximum
-#               (beam and fastener: results["eta"])
-#   flag_true - whether the dispatch wants calculatingAllLoadcases=true
+# Calculation types NODEBridge:-RunXML supports (NODEBridge:-Registry)
 # ---------------------------------------------------------------------------
 
-REGISTRY = {
-    "NS-EN 1995-1-1, Section 6: Ultimate limit state design principles": {
-        "init_proc": "NODETimberGUI:-InitSpecific_EC5_6()",
-        "hook": [
-            "# --- selection step: rebuild data from catalogue by name ----",
-            "# (mirrors runAfterXMLImport / TimberDesignCheck; the raw",
-            "#  imported tables are attribute-string shells)",
-            'aset := WhateverYouNeed["calculations"]["activesettings"]:',
-            'am := aset["activematerial"]:',
-            'as_ := aset["activesection"]:',
-            'if not assigned(WhateverYouNeed["materials"][am]) then',
-            '    printf("ERR|active material %s not in file\\n", am): quit:',
-            'end if:',
-            'if not assigned(WhateverYouNeed["sections"][as_]) then',
-            '    printf("ERR|active section %s not in file\\n", as_): quit:',
-            'end if:',
-            'NODETimberEN1995:-GetMaterialdata(am, WhateverYouNeed):',
-            'if not assigned(WhateverYouNeed["materialdata"]["name"]) then',
-            '    printf("ERR|GetMaterialdata failed for %s (catalogue?)\\n", am): quit:',
-            'end if:',
-            'NODETimberEN1995:-GetSectiondata(as_, WhateverYouNeed):',
-            'if not assigned(WhateverYouNeed["sectiondata"]["name"]) then',
-            '    printf("ERR|GetSectiondata failed for %s (catalogue?)\\n", as_): quit:',
-            'end if:',
-            'WhateverYouNeed["materials"][am] := eval(WhateverYouNeed["materialdata"]):',
-            'WhateverYouNeed["sections"][as_] := eval(WhateverYouNeed["sectiondata"]):',
-            'printf("REC|template|material|%s\\n", am):',
-            'printf("REC|template|section|%s\\n", as_):',
-        ],
-        "dispatch": 'NODETimberGUI:-Main_EC5_6("CalculateAllLoadcases"):',
-        "eta_table": 'WhateverYouNeed["results"]["eta"]',
-        "flag_true": True,
-    },
-    "NS-EN 1995-1-1, Section 8: Fasteners": {
-        "init_proc": "NODETimberGUI:-InitSpecific_EC5_8()",
-        "hook": [
-            "# --- EC5-8: rebuild member data from catalogue by name -------",
-            "# Members 1/2 (+ steel when the connection has it) are rebuilt",
-            "# via GetMaterialdata/GetSectiondata and stored into",
-            "# materialdataAll/sectiondataAll per part (62net reads those).",
-            "# Raw imported tables are string shells - never used directly.",
-            "# NOTE: steel members may need NODESteelEN1993:-GetMaterialdata",
-            "# instead (as runAfterXMLImport does) - VERIFY before C4.",
-            "# Geometry rebuild (distance tables) remains part of the",
-            "# pending headless audit: EXPERIMENTAL.",
-            'aset := WhateverYouNeed["calculations"]["activesettings"]:',
-            'for idx in ["1", "2"] do',
-            '    am := aset[cat("activematerial", idx)]:',
-            '    as_ := aset[cat("activesection", idx)]:',
-            '    NODETimberEN1995:-GetMaterialdata(am, WhateverYouNeed):',
-            '    if not assigned(WhateverYouNeed["materialdata"]["name"]) then',
-            '        printf("ERR|GetMaterialdata failed for member %s: %s\\n", idx, am): quit:',
-            '    end if:',
-            '    WhateverYouNeed["materialdataAll"][idx] := eval(WhateverYouNeed["materialdata"]):',
-            '    WhateverYouNeed["materials"][am] := eval(WhateverYouNeed["materialdata"]):',
-            '    NODETimberEN1995:-GetSectiondata(as_, WhateverYouNeed):',
-            '    if not assigned(WhateverYouNeed["sectiondata"]["name"]) then',
-            '        printf("ERR|GetSectiondata failed for member %s: %s\\n", idx, as_): quit:',
-            '    end if:',
-            '    WhateverYouNeed["sectiondataAll"][idx] := eval(WhateverYouNeed["sectiondata"]):',
-            '    WhateverYouNeed["sections"][as_] := eval(WhateverYouNeed["sectiondata"]):',
-            'end do:',
-            'if assigned(aset["activematerialsteel"]) then',
-            '    ams := aset["activematerialsteel"]:',
-            '    ass := aset["activesectionsteel"]:',
-            '    NODETimberEN1995:-GetMaterialdata(ams, WhateverYouNeed):',
-            '    WhateverYouNeed["materialdataAll"]["steel"] := eval(WhateverYouNeed["materialdata"]):',
-            '    NODETimberEN1995:-GetSectiondata(ass, WhateverYouNeed):',
-            '    WhateverYouNeed["sectiondataAll"]["steel"] := eval(WhateverYouNeed["sectiondata"]):',
-            'end if:',
-            'printf("REC|template|material1|%s\\n", aset["activematerial1"]):',
-            'printf("REC|template|material2|%s\\n", aset["activematerial2"]):',
-        ],
-        "dispatch": 'NODETimberGUI:-Main_EC5_8("calculation"):',
-        "eta_table": 'WhateverYouNeed["results"]["eta"]',
-        "flag_true": False,
-    },
-}
+SUPPORTED = (
+    "NS-EN 1995-1-1, Section 6: Ultimate limit state design principles",
+    "NS-EN 1995-1-1, Section 8: Fasteners",
+)
 
 
 def detect_calctype(path):
@@ -325,10 +203,10 @@ if template_xml and os.path.exists(template_xml):
         else:
             calctype = file_types[0]
     if calctype:
-        if calctype not in REGISTRY:
+        if calctype not in SUPPORTED:
             problems.append(
                 "calculationtype not supported by this runner yet: %s "
-                "(supported: %s)" % (calctype, "; ".join(REGISTRY.keys())))
+                "(supported: %s)" % (calctype, "; ".join(SUPPORTED)))
         elif count_positions(template_xml, calctype) > 1:
             problems.append(
                 "file holds several %s positions; XMLRead would pop its "
@@ -371,177 +249,20 @@ else:
     if problems:
         raise ValueError("; ".join(problems))
 
-    reg = REGISTRY[calctype]
-
     # -------------------------------------------------------------------
-    # Maple script assembly (concatenation rule as in TimberDesignCheck)
+    # Maple script: everything Maple-side lives in NODEBridge (Utils)
     # -------------------------------------------------------------------
     L = []
     A = L.append
-
     fwd_tpl = template_xml.replace("\\", "/")
-
     A('kernelopts(printbytes=false):')
     A('interface(prettyprint=0):')
     A('with(Units[Simple]):')
-    A('WhateverYouNeed := table():')
-    A('# headless marker: set BEFORE LibInitCommon, which checks it and')
-    A('# takes the full loadvariables list instead of its')
-    A('# ComponentExists detection loop (that loop finds no components')
-    A('# headlessly and would leave the set empty -> every loadcase')
-    A('# field would import as an unparsed string).')
-    A('WhateverYouNeed["headless"] := true:')
-    A('NODEFunctions:-LibInitCommon(WhateverYouNeed, "' +
-      mstr(calctype) + '"):')
-    A('if not assigned(WhateverYouNeed["warnings"]) then')
-    A('    printf("ERR|LibInitCommon did not initialize WhateverYouNeed\\n"):')
-    A('    quit:')
+    A('if not type(NODEBridge, `module`) then')
+    A('    printf("ERR|NODEBridge not found - rebuild NODELibrary.Utils.maple\\n"):')
+    A('else')
+    A('    NODEBridge:-RunXML("' + mstr(fwd_tpl) + '", "' + mstr(calctype) + '"):')
     A('end if:')
-    A(reg["init_proc"] + ':')
-    A('WhateverYouNeed["calculations"]["suppress_gui"] := true:')
-    A('WhateverYouNeed["material"] := "timber":')
-    A('')
-    A('# --- loadvariables sanity check (owner: LibInitCommon + init) ------')
-    A('# If this fires, the headless flag or the LibInitCommon headless')
-    A('# branch is missing - the detection loop ran and found nothing.')
-    A('if not assigned(WhateverYouNeed["calculations"]["loadvariables"]) then')
-    A('    printf("ERR|loadvariables missing after init - headless branch '
-      'of LibInitCommon not active (flag set before call?)\\n"): quit:')
-    A('elif nops(WhateverYouNeed["calculations"]["loadvariables"]) = 0 then')
-    A('    printf("ERR|loadvariables empty after init - headless branch '
-      'of LibInitCommon not active (flag set before call?)\\n"): quit:')
-    A('end if:')
-    A('printf("REC|lv|text|%s\\n", '
-      'StringTools:-Join(sort(convert('
-      'WhateverYouNeed["calculations"]["loadvariables"], list)), ",")):')
-    A('')
-    A('# --- import the template (headless: filename supplied) -------------')
-    A('storeitems := {}:')
-    A('for dummy in WhateverYouNeed["componentvariables"]["var_storeitems"] do')
-    A('    if searchtext("/", dummy) > 0 then')
-    A('        storeitems := storeitems union '
-      '{StringTools:-Split(dummy, "/")[1]}:')
-    A('    else')
-    A('        storeitems := storeitems union {dummy}:')
-    A('    end if:')
-    A('end do:')
-    A('items := storeitems minus {"material"}:')
-    A('tpl_ok := false:')
-    A('try')
-    A('    tpl_ok := NODEXML:-XMLImport(items, WhateverYouNeed, "' +
-      mstr(fwd_tpl) + '"):')
-    A('catch:')
-    A('    printf("ERR|XMLImport failed: %a\\n", [lastexception]):')
-    A('end try:')
-    A('if tpl_ok = false then')
-    A('    printf("ERR|template import unsuccessful\\n"): quit:')
-    A('end if:')
-    A('')
-    A('# --- parse-quality diagnostic + tripwire (generic, no field names) --')
-    A('# Prints the Maple type of every field of the first loadcase into')
-    A('# debug (DBG|typeof), then FAILS LOUDLY if any loadcase field is')
-    A('# still a string that looks numeric (leading digit/sign) - the')
-    A('# observed failure shape ("0", "76*Units:-Unit(kN)") - while')
-    A('# tolerating legitimate "false" and text values.')
-    A('# EXCEPTION: the "name" field is ALWAYS a string and may look')
-    A('# numeric (NTNU examples name loadcases "13", "14", "6", "8") -')
-    A('# excluded from the tripwire, learned on the first EC5-8 run.')
-    A('lc0 := sort([indices(WhateverYouNeed["calculations"]["loadcases"], '
-      '\'nolist\')])[1]:')
-    A('f0 := WhateverYouNeed["calculations"]["loadcases"][lc0]:')
-    A('unparsed := 0:')
-    A('for kk in [indices(f0)] do')
-    A('    printf("DBG|typeof|%a|%a\\n", op(kk), whattype(f0[op(kk)])):')
-    A('    if op(kk) <> "name" and type(f0[op(kk)], string) then')
-    A('        vv := f0[op(kk)]:')
-    A('        if StringTools:-RegMatch("^[ ]*[-+]?[0-9.]", vv) then')
-    A('            printf("ERR|unparsedfield|%a|%s\\n", op(kk), vv):')
-    A('            unparsed := unparsed + 1:')
-    A('        end if:')
-    A('    end if:')
-    A('end do:')
-    A('if unparsed > 0 then')
-    A('    printf("ERR|%d loadcase field(s) imported as unparsed numeric '
-      'strings - loadvariables is missing these names (fix in '
-      'LibInitCommon/InitSpecific)\\n", unparsed): quit:')
-    A('end if:')
-    A('')
-
-    for line in reg["hook"]:
-        A(line)
-
-    A('')
-    # k_64 factors (6.4): computed by Main_EC5_6 itself for every loadcase
-    # since backlog #10 - the former explicit calculate_k_64 call and its
-    # 1/1/1 fallback are no longer needed.
-    A('# --- loadcases from the file (sorted: table indices unordered) -----')
-    A('loadcasenames := sort([indices('
-      'WhateverYouNeed["calculations"]["loadcases"], \'nolist\')]):')
-    A('printf("REC|lcorder|text|%s\\n", '
-      'StringTools:-Join(convert(loadcasenames, list), ",")):')
-    A('if nops(loadcasenames) = 0 then')
-    A('    printf("ERR|no loadcases found in template\\n"): quit:')
-    A('end if:')
-    A('')
-    A('# --- run all loadcases ----------------------------------------------')
-    A('WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := ' +
-      ('true' if reg["flag_true"] else 'false') + ':')
-    A('overallmax := 0: maxlc := "": maxcode := "": failedcount := 0:')
-    A('try')
-    A('    for lcname in loadcasenames do')
-    A('        force := WhateverYouNeed["calculations"]["loadcases"][lcname]:')
-    A('        try')
-    A('            printf("DBG|lc|%s|loaded\\n", lcname):')
-    A('        catch:')
-    A('            printf("DBG|lc|%s|echo skipped\\n", lcname):')
-    A('        end try:')
-    A('        WhateverYouNeed["calculations"]["activesettings"]'
-      '["activeloadcase"] := lcname:')
-    A('        try')
-    A('            ' + reg["dispatch"])
-    A('            etatab := eval(' + reg["eta_table"] + '):')
-    A('            emax := evalf(etatab["max"]):')
-    A('            printf("REC|lc|%s|etamax|%a\\n", lcname, emax):')
-    A('            thiscode := "":')
-    A('            for k in [indices(etatab)] do')
-    A('                if op(k) <> "max" then')
-    A('                    printf("REC|eta|%s|%s|%a\\n", lcname, op(k), '
-      'evalf(etatab[op(k)])):')
-    A('                    if thiscode = "" or evalf(etatab[op(k)]) > '
-      'evalf(etatab[thiscode]) then')
-    A('                        thiscode := op(k):')
-    A('                    end if:')
-    A('                end if:')
-    A('            end do:')
-    A('            printf("REC|code|%s|%s|-\\n", lcname, thiscode):')
-    A('            if emax > overallmax then')
-    A('                overallmax := emax: maxlc := lcname: '
-      'maxcode := thiscode:')
-    A('            end if:')
-    A('        catch:')
-    A('            printf("ERR|dispatch failed for %s: %a\\n", lcname, '
-      '[lastexception]):')
-    A('            printf("DBG|etadump|%a\\n", '
-      'eval(WhateverYouNeed["results"]["eta"])):')
-    A('            failedcount := failedcount + 1:')
-    A('        end try:')
-    A('        if NODEFunctions:-MASTERALARM(WhateverYouNeed["warnings"]) then')
-    A('            printf("ERR|fatal warning in loadcase %s\\n", lcname):')
-    A('            break:')
-    A('        end if:')
-    A('    end do:')
-    A('finally')
-    A('    WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false:')
-    A('end try:')
-    A('')
-    A('if maxlc <> "" then')
-    A('    WhateverYouNeed["calculations"]["activesettings"]'
-      '["activeloadcase"] := maxlc:')
-    A('end if:')
-    A('printf("REC|summary|etamax|%a\\n", overallmax):')
-    A('printf("REC|summary|governingloadcase|%s\\n", maxlc):')
-    A('printf("REC|summary|governingcode|%s\\n", maxcode):')
-    A('printf("REC|summary|failed|%d\\n", failedcount):')
     A('quit:')
     script = "\n".join(L) + "\n"
     raw = run_maple_script(script)
@@ -611,6 +332,8 @@ else:
     eta_max = summary_max
     governing_loadcase = gov_lc
     governing_code = gov_code
+    if err is None and summary_max is None:
+        err = "no result from Maple (no summary line) - see debug"
     error = err
 
     debug = ("XMLRunner\n"
