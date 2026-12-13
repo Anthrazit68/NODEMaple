@@ -731,8 +731,12 @@ NODETimberGUI := module()
 
             NODEFastenerPattern:-CalculateForcesInConnection(WhateverYouNeed);		# reads fastener definition and calculates points and forces
                         
+            # geometry-dependent steps run for a single loadcase only; "Calculate all loadcases"
+            # (and the Grasshopper bridge, which uses neutral beam lengths) keeps the values of the
+            # last single calculation - the geometry does not depend on the loadcase
             if calculations["calculatingAllLoadcases"] = false then
-                NODEFastenerPattern:-PlotResults(WhateverYouNeed)
+                NODEFastenerPattern:-CalculateConnectionGeometry(WhateverYouNeed);	# CORE: geometry + a-distances (backlog #6)
+                NODEFastenerPattern:-PlotResults(WhateverYouNeed, 'prebuilt' = true)	# PRESENTATION: draws the geometry built above
             end if;
                 
             if MASTERALARM(warnings) = true then
