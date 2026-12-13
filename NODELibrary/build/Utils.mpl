@@ -7,6 +7,9 @@
 $include "Tools/NODEFunctions.mm"
 savelib('NODEFunctions', target):
 
+$include "Tools/NODEPresentation.mm"
+savelib('NODEPresentation', target):
+
 $include "Tools/NODEXML.mm"
 savelib('NODEXML', target):
 
