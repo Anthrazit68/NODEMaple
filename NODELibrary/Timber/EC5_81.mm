@@ -157,16 +157,6 @@ calculate_t_total := proc()
 		
 	end if;
 
-	if WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"] = 1 then
-		plural := ""
-	else
-		plural := "s"
-	end if;
-	dummy := cat(WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"], " shearplane", plural, ": ",SubstituteAll(dummy, "1x", ""), " = ",convert(t_total, 'unit_free'), "mm");		# trenger ikke 1x
-	if NODEPresentation:-GuiActive() then
-    	SetProperty("TextArea_ConnectionBuildup", 'value', convert(dummy, string));
-	end if;
-
 	for part in {"1", "2", "steel"} do
 		if part = "1" then
 			if connection["bout1"] = "false" then
@@ -179,10 +169,21 @@ calculate_t_total := proc()
 		end if;
 	end do;
 
+	# store before render (contract §2.3, backlog #7)
 	WhateverYouNeed["calculatedvalues"]["t_total"] := t_total;								# total thickness of connection without tolerance
 	WhateverYouNeed["calculatedvalues"]["layers"] := eval(numberOfLayers);					# number of timber layers in connection
 	WhateverYouNeed["calculatedvalues"]["eqnumberOfLayers"] := eval(eqnumberOfLayers);		# number of timber layers in connection
-	
+
+	if WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"] = 1 then
+		plural := ""
+	else
+		plural := "s"
+	end if;
+	dummy := cat(WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"], " shearplane", plural, ": ",SubstituteAll(dummy, "1x", ""), " = ",convert(t_total, 'unit_free'), "mm");		# trenger ikke 1x
+	if NODEPresentation:-GuiActive() then
+    	SetProperty("TextArea_ConnectionBuildup", 'value', convert(dummy, string));
+	end if;
+
 end proc:
 
 
@@ -205,6 +206,10 @@ calculate_F_90R := proc()
 	F_90Rk := table();
 	F_90Rd := table();	
 	F_90Rd_NA_DE := table();
+	# store before render (contract §2.3, backlog #7): tables are filled in place below
+	fastenervalues["F_90Rk"] := eval(F_90Rk);
+	fastenervalues["F_90Rd"] := eval(F_90Rd);
+	fastenervalues["F_90Rd_NA_DE"] := eval(F_90Rd_NA_DE);
 	k_r := table();		# NA DE, limtreboka page 250
 	k_s := table();
 	h_e := table();
@@ -381,10 +386,6 @@ calculate_F_90R := proc()
 	# if ComponentExists("TextArea_gamma_M") then
 	#	SetProperty("TextArea_gamma_M", 'value', round2(gamma_M, 2))
 	# end if;
-
-	fastenervalues["F_90Rk"] := eval(F_90Rk);
-	fastenervalues["F_90Rd"] := eval(F_90Rd);
-	fastenervalues["F_90Rd_NA_DE"] := eval(F_90Rd_NA_DE);
 
 	return h_e, a_r
 	
@@ -883,6 +884,7 @@ EC5_62net := proc()
 	F_Ed := sqrt(F_vd ^ 2 + F_hd ^ 2);
 
 	Anet := table();
+	WhateverYouNeed["calculatedvalues"]["Anet"] := Anet;		# store before render (contract §2.3, backlog #7): filled in place
 	eta := table();
 	eqnumberOfLayers := WhateverYouNeed["calculatedvalues"]["eqnumberOfLayers"];
 
@@ -981,6 +983,7 @@ EC5_62net := proc()
 
 	# calculate Inet
 	Inet := table();
+	WhateverYouNeed["calculatedvalues"]["Inet"] := Inet;		# store before render (contract §2.3, backlog #7): filled in place
 	for part in {"1", "2"} do
 		
 		if structure["connection"][cat("connection", part)] = "Timber" then
@@ -998,9 +1001,6 @@ EC5_62net := proc()
 		end if
 		
 	end do;
-
-	WhateverYouNeed["calculatedvalues"]["Anet"] := Anet;
-	WhateverYouNeed["calculatedvalues"]["Inet"] := Inet;
 
 	# eta
 	for i in {"1", "2"} do

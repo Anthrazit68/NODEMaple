@@ -538,14 +538,15 @@ calculate_F_vR := proc(alpha::table)
 	# F_vRd is for one fastener, all shearplanes
 	F_vRd := eval(F_vRkfin * k_mod / gamma_M);
 	
-	if ComponentExists("TextArea_gamma_M") then
-		SetProperty("TextArea_gamma_M", 'value', round2(gamma_M, 2))
-	end if;
-	
+	# store before render (contract §2.3, backlog #7)
 	fastenervalues["alpha_rope"] := alpha_rope;
 	fastenervalues["F_vRk"] := F_vRkfin;
 	fastenervalues["F_vRd"] := F_vRd;
 	fastenervalues["F_vRk_ind"] := F_vRk;		# all indexed values
+
+	if ComponentExists("TextArea_gamma_M") then
+		SetProperty("TextArea_gamma_M", 'value', round2(gamma_M, 2))
+	end if;
 	
 end proc:
 
