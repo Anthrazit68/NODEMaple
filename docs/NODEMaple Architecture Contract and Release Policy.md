@@ -141,14 +141,15 @@ tolerated (the `EnableComponentsmaxF` lesson).
 ## 4. Migration Backlog
 
 Priority = unblocks C1 first, then debt by blast radius. Acceptance for
-EVERY item: probe v4 green + C1 headless baselines to the digit
+EVERY item: probe v5 green + C1 headless baselines to the digit
 (812 ≈ 1.8115, 62net ≈ 1.5291, loadcase 13 governing) + 12 Limtreboka
 ULS examples unchanged.
 
 **Order after the 2026-12-13 C1 probe:** 3 → 5 → 6 → 4, then the rest. Since items 3 and 5
 (2026-12-13) the C1 baseline runs headless through the XML runner (`Main_EC5_8("calculation")`
-per loadcase): 812 = 1.8115, 62net = 1.5291, loadcase 13. Item 6 is still needed for
-"Calculate all loadcases" and for direct callers (probe: `docs/EC5-8 Headless Staged Probe.txt`).
+per loadcase): 812 = 1.8115, 62net = 1.5291, loadcase 13. Since item 6 the geometry and
+a-distances are calculated in CORE (`CalculateConnectionGeometry`), so direct callers get
+them too; the probe (`docs/EC5-8 Headless Staged Probe.txt`, v5) is all green.
 
 | # | Item | Action | Blocks | Status |
 |---|---|---|---|---|
@@ -157,7 +158,7 @@ per loadcase): 812 = 1.8115, 62net = 1.5291, loadcase 13. Item 6 is still needed
 | 3 | `fastenervalues` init + catalogue lookup | New CORE `LookupFastenervalues` / `InitFastenervalues` (split out of the GUI reader `ReadComponentsSpecific_fastener`); `Main_EC5_8` calls `InitFastenervalues`; storage order fixed in `calculate_t` and `calculate_F_axR`. Original item ("trace `calculate_F_axR` hazard"): root cause was the missing `fastenervalues` table headless, not GUI writes | **C1 / EC5_812** | Done 2026-12-13 (merged `b8e3a70`) |
 | 4 | `EC5_62net` combo read | `ComponentExists` guard + `"f t,0,d"` headless default | C1 | Open |
 | 5 | GUI writes inside eta checks (`EC5_812` result loop, `HighlightResults` x6 in `Main_EC5_8`, similar in other checks) | Move to NODEPresentation / guard with `GuiActive()`; check returns eta first, renders after | **C1 / EC5_812** | Done 2026-12-13 (`mig/5-eta-check-gui`): `EC5_812` stores the critical fastener, `EC5_812_render` draws it; `HighlightResults` and `PrintMinimumdistance` colours guarded. C1 runs headless through `Main_EC5_8` |
-| 6 | Headless geometry: `GetPointlist` + connection geometry built outside `PlotResults` | Promote headless table-reader to `ReadPattern(structure)` (CORE); build `graphicsElements` (fastener points, boundary lines) in CORE, so `calculate_a_compute` runs before `calculate_n_ef` without the plotting step. Since #5 the full single-loadcase run (`Main_EC5_8("calculation")`) is correct headless, because `PlotResults` runs `calculate_a_compute` and only skips drawing. Still wrong without #6: "Calculate all loadcases" (skips `PlotResults`) and direct callers such as the probe (EC5_812 = 1.278 instead of 1.8115) | batch mode, layering | Open |
+| 6 | Headless geometry: `GetPointlist` + connection geometry built outside `PlotResults` | Promote headless table-reader to `ReadPattern(structure)` (CORE); build `graphicsElements` (fastener points, boundary lines) in CORE, so `calculate_a_compute` runs before `calculate_n_ef` without the plotting step. Since #5 the full single-loadcase run (`Main_EC5_8("calculation")`) is correct headless, because `PlotResults` runs `calculate_a_compute` and only skips drawing. Still wrong without #6: "Calculate all loadcases" (skips `PlotResults`) and direct callers such as the probe (EC5_812 = 1.278 instead of 1.8115) | batch mode, layering | Done 2026-12-13 (`mig/6-headless-geometry`): CORE `BuildConnectionGeometry` + exported `CalculateConnectionGeometry` (geometry, a-distances) run in `Main_EC5_8` for a single loadcase; `PlotResults(..., prebuilt = true)` only draws. "Calculate all loadcases" (and the Grasshopper bridge) keeps all geometry-dependent values of the last single calculation, as before (the geometry does not depend on the loadcase). Probe v5 green (812 = 1.8115, 62net = 1.5291) |
 | 7 | `calculate_t_total` + kin | Move all stores above render blocks (law §2.3) | robustness | Open |
 | 8 | `Alert` | Confirm/ensure warnings-table-only; move rendering out | robustness | Open |
 | 9 | `checkAnchorageLength` | Verify export home + qualify call in Main | hygiene | Open |
@@ -308,6 +309,7 @@ Releases are **capability- or milestone-based, not calendar-based**:
 | 2026-12-13 | §5.1 | GitHub = daily work (`origin`), Codeberg = releases only (`codeberg`); mirror removed | Codeberg refused LFS uploads ("quota exceeded"; 1.8 GB of workbook history); the two-URL push sent LFS files to one server only |
 | 2026-12-13 | §4 | Items 12 (Eurocode generation), 13 (national annex) and 14 (README servers) added; XML out-of-scope rule narrowed for them | Upcoming 2nd generation Eurocodes; procedures and data currently assume the Norwegian annex |
 | 2026-12-13 | §4 | #5 done; #6 no longer blocks the C1 baseline, rescoped to batch mode and direct callers | C1 runs headless through the runner after #5 and matches the interactive baseline |
+| 2026-12-13 | §4 | #6 done; acceptance criterion now probe v5 | Geometry and a-distances calculated in CORE (single loadcase, as before); probe green with the C1 baseline |
 
 ---
 

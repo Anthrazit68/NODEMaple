@@ -35,9 +35,9 @@ NODEFastenerPattern := module()
 	option package;
 	uses NODEFunctions, DocumentTools, Units[Simple];
 	
-	export CalculateForcesInConnection, SetComponentsCriticalLoadcase, SetVisibilityFastenerPattern, ModifyFastenerPattern, PlotResults, BeamsideForceDirection;
+	export CalculateConnectionGeometry, CalculateForcesInConnection, SetComponentsCriticalLoadcase, SetVisibilityFastenerPattern, ModifyFastenerPattern, PlotResults, BeamsideForceDirection;
 
-	local GetPointlist, PointlistByGrid, PointlistByCircle, PointlistByText, PointlistRotate, PointlistGetCenter, EccentricMoment, ForcesInPoint, PointlistGeta12, 
+	local BuildConnectionGeometry, GetPointlist, PointlistByGrid, PointlistByCircle, PointlistByText, PointlistRotate, PointlistGetCenter, EccentricMoment, ForcesInPoint, PointlistGeta12, 
 			GetNumberOfFastenerDefinitions, maxFIndexFastener, PointlistRemoveDuplicates, calculate_a_compute, calculate_a_render, calculate_a_writecomponents, BlockShearPath, CheckPointInPolygon;
 
 	# Calculation of forces in fasteners in layout
@@ -1349,17 +1349,321 @@ NODEFastenerPattern := module()
 	end proc:
 
 
-	PlotResults := proc(WhateverYouNeed::table)
-		uses plots, plottools;
-		description "Plot results of calculation";
-		local structure, i, displayForceVectors, fastener, fasteners, fastenervalues, fastenerPointlist, results, scalefactor, r, len, alpha, geometryList, graphicsElements, warnings,
-			sectiondataAll, h, beamBoundarylines, annotations_a, annotations, x, y, lengthleft, lengthright, angleleft, angleright, beams, clr, beamPoints, minimumangle,
-			plotitems, beamnumber, displayBlockShear, cutleft, cutright, part, deltaangle, openingOutline, angleBetweenBeams, d_;
+	BuildConnectionGeometry := proc(WhateverYouNeed::table)
+		description "Connection geometry: fastener points and beam boundary lines (CORE, headless-safe)";
+		local structure, warnings, graphicsElements, fasteners, fastenerPointlist, i, len, minimumangle, beamBoundarylines, beamPoints, alpha, beamnumber,
+			part, h, sectiondataAll, lengthleft, lengthright, angleleft, angleright, cutleft, cutright, x, y, deltaangle, angleBetweenBeams, beamIds;
 
 		warnings := WhateverYouNeed["warnings"];
 		structure := WhateverYouNeed["calculations"]["structure"];
 		graphicsElements := table();
 		WhateverYouNeed["calculatedvalues"]["graphicsElements"] := graphicsElements;		# stores beamBoundarylines, etc.
+
+		if MASTERALARM(warnings) = true then
+			return NULL
+		end if;
+
+		sectiondataAll := WhateverYouNeed["sectiondataAll"];
+		minimumangle := 15 * Unit('degree');
+		beamIds := [];
+
+		# fastener points F1, F2, ... (geometry package objects)
+		if WhateverYouNeed["calculations"]["calculationtype"] = "NS-EN 1995-1-1, Section 8: Fasteners" or
+			WhateverYouNeed["calculations"]["calculationtype"] = "Loads on Fastener Group" then
+			fasteners := WhateverYouNeed["results"]["FastenerGroup"]["Fasteners"];
+			fastenerPointlist := [];
+			for i from 1 to numelems(fasteners) do
+				geometry:-point(parse(cat("F", i)), convert~(convert(fasteners[i], list), 'unit_free'));
+				fastenerPointlist := [op(fastenerPointlist), parse(cat("F", i))];
+			end do;
+			graphicsElements["fastenerPointlist"] := fastenerPointlist;
+		end if;
+
+		# geometry of beams
+		len := 100;		# length of beam
+		geometry:-point(O, [0, 0]);	# origo, letter "O"
+		beamBoundarylines := [];			
+		beamPoints := [];
+		alpha := table();
+		beamnumber := table();
+		# centerlines := table();
+
+		if assigned(structure["connection"]) then       # find item number of 2 beams, will not be run in "Loads on Fastener Group"
+			
+			for part from 1 to 2 do
+
+				# check if we have a connection calculation with 2 items, or a different calculation with just 1 part
+				if WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 1 then
+					i := "1"
+				elif WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 2 then
+					next part
+				else
+					if assigned(structure["connection"][cat("connection", part)]) then
+						if structure["connection"][cat("connection", part)] = "Timber" then
+							beamnumber[part] := convert(part, string)
+						elif structure["connection"][cat("connection", part)] = "Steel" then
+							beamnumber[part] := "steel"
+						end if
+					end if;
+					i := beamnumber[part];		# "1", "2", "steel"
+				end if;
+	
+				alpha[i] := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("graindirection", i)]);
+				beamIds := [op(beamIds), i];
+	
+				# 1.) create center points and line
+				# 1a) BPC...Beam Point Center (point)
+				geometry:-point(parse(cat("BPC", i)), [len * cos(alpha[i]), len * sin(alpha[i])]);			
+				beamPoints := [op(beamPoints), parse(cat("BPC", i))];
+				# BC...Beam Center (line)
+				geometry:-line(parse(cat("BC", i)),  [O, parse(cat("BPC", i))]);			# centerline, from origo, letter "O" to beam endpoint B1, or B2
+
+	
+				h := convert(sectiondataAll[i]["h"], 'unit_free');
+			
+				# 2.) create left and right beam sides
+				# 2a.)BOL...Beam Origo Left, BOR...Beam Origo Right
+				geometry:-point(parse(cat("BOL", i)), [geometry:-coordinates(O)[1] - h / 2 * sin(alpha[i]), geometry:-coordinates(O)[2] + h / 2 * cos(alpha[i])]);		# point on left side of beam grid line
+				geometry:-point(parse(cat("BOR", i)), [geometry:-coordinates(O)[1] + h / 2 * sin(alpha[i]), geometry:-coordinates(O)[2] - h / 2 * cos(alpha[i])]);		# point on right side of beam grid line
+				beamPoints := [op(beamPoints), parse(cat("BOL", i)), parse(cat("BOR", i))];
+
+				# 2b.) BLL...beam line left, BLR...beam line right
+				geometry:-ParallelLine(parse(cat("BLL", i)), parse(cat("BOL", i)), parse(cat("BC", i)));
+				geometry:-ParallelLine(parse(cat("BLR", i)), parse(cat("BOR", i)), parse(cat("BC", i)));
+
+				# 3.) create Beam Start and End Center points
+				# lengthleft := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], 'unit_free');				# could be "false"
+				# lengthright := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], 'unit_free');
+				lengthleft := ConvertUnitfree(cat("lengthleft", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], WhateverYouNeed);	# could be "false"
+				lengthright := ConvertUnitfree(cat("lengthright", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], WhateverYouNeed);
+
+				angleleft := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)]);				# could be "false"
+				angleright := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)]);
+				
+				cutleft := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutleft", i)];
+				cutright := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutright", i)];					
+
+				# BSC...Beam Start Center, BEC...Beam End Center (points), calculated with lengths
+				# length... = "false" should not be possible anymore, as we allow for parallel lines to other beam with values
+				x := geometry:-coordinates(O)[1] - lengthleft * cos(alpha[i]);
+				y := geometry:-coordinates(O)[2] - lengthleft * sin(alpha[i]);
+				geometry:-point(parse(cat("BSC", i)), [x, y]);
+
+				x := geometry:-coordinates(O)[1] + lengthright * cos(alpha[i]);
+				y := geometry:-coordinates(O)[2] + lengthright * sin(alpha[i]);
+				geometry:-point(parse(cat("BEC", i)), [x, y]);
+	
+				# 4.) create start and end line of beam
+				# 4a.) start (left) side beam
+				if angleleft <> "false" then
+					if angleleft < minimumangle or angleleft > 180 * Unit('degree') - minimumangle then
+						Alert("Angle left outside range", warnings, 2);
+						angleleft := 90 * Unit('degree');
+						WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)] := angleleft;   # data correction - keep in all modes
+						if NODEPresentation:-GuiActive() then
+							SetProperty(cat("TextArea_angleleft", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleleft", i), angleleft, WhateverYouNeed), 2))
+						end if;
+					end if;
+					deltaangle := alpha[i] + angleleft;
+				else
+					deltaangle := alpha[i] + 90 * Unit('degree');	# temporary solution, should be cut to other beam
+				end if;
+
+				# coordinate for direction
+				x := geometry:-coordinates(parse(cat("BSC", i)))[1] + len * cos(deltaangle);
+				y := geometry:-coordinates(parse(cat("BSC", i)))[2] + len * sin(deltaangle);
+				geometry:-point(parse(cat("BSC_", i)), [x, y]);
+
+				# BLS...beam line start
+				geometry:-line(parse(cat("BLS", i)), [parse(cat("BSC", i)), parse(cat("BSC_", i))]);
+
+				# 4b.) end (right) side beam
+				if angleright <> "false" then
+			   		if angleright < minimumangle or angleright > 180 * Unit('degree') - minimumangle then
+						Alert("Angle right outside range", warnings, 2);
+						angleright := 90 * Unit('degree');
+						WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)] := angleright;  # data correction - keep in all modes
+						if NODEPresentation:-GuiActive() then
+							SetProperty(cat("TextArea_angleright", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleright", i), angleright, WhateverYouNeed), 2))
+						end if;
+					end if;
+					deltaangle := alpha[i] + angleright;
+				else
+					deltaangle := alpha[i] + 90 * Unit('degree');	# temporary solution, should be cut to other beam
+				end if;
+
+				# coordinate for direction
+				x := geometry:-coordinates(parse(cat("BEC", i)))[1] + len * cos(deltaangle);
+				y := geometry:-coordinates(parse(cat("BEC", i)))[2] + len * sin(deltaangle);
+				geometry:-point(parse(cat("BEC_", i)), [x, y]);
+
+				# BLE...beam line end
+				geometry:-line(parse(cat("BLE", i)), [parse(cat("BEC", i)), parse(cat("BEC_", i))]);
+
+				# 5.) corner points of beams as intersection
+				# BSL...Beam Start Left, BSR...Beam Start Right
+				# BEL...Beam End Left, BER...Beam End Right
+				geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", i)), parse(cat("BLS", i)));
+				geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", i)), parse(cat("BLE", i)));
+				geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", i)), parse(cat("BLS", i)));
+				geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", i)), parse(cat("BLE", i)));
+			
+			end do;
+
+			# need to redefine line and segment positions if lines if they are cut
+			# probably enough to just move point positions
+			for part from 1 to 2 do
+
+				if WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 1 then
+					i := "1"
+				elif WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 2 then
+					next part		
+				else
+					i := beamnumber[part];		# "1", "2", "steel"
+				end if;
+
+				# lengthleft := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], 'unit_free');				# could be "false"
+				# lengthright := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], 'unit_free');
+				lengthleft := ConvertUnitfree(cat("lengthleft", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], WhateverYouNeed);	# could be "false"
+				lengthright := ConvertUnitfree(cat("lengthright", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], WhateverYouNeed);
+
+				angleleft := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)]);				# could be "false"
+				angleright := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)]);
+				
+				cutleft := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutleft", i)];
+				cutright := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutright", i)];
+				
+				if cutleft = "cut profile" then		# angleleft = false
+					
+					angleBetweenBeams := abs(alpha[beamnumber[2]] - alpha[beamnumber[1]]);
+
+					if angleBetweenBeams <= 90 * Unit('degree') and angleBetweenBeams >= minimumangle then
+						
+						if part = 1 then
+							
+							if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
+								geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));															
+							else
+								geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
+								geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
+							end if;															
+							
+						elif part = 2 then
+							
+							if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
+								geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
+							else
+								geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
+							end if;
+
+						end if;
+
+						x := geometry:-coordinates(parse(cat("BSL", i)))[1] - lengthleft * cos(alpha[i]);
+						y := geometry:-coordinates(parse(cat("BSL", i)))[2] - lengthleft * sin(alpha[i]);
+						geometry:-point(parse(cat("BSL", i)), [x, y]);
+
+						x := geometry:-coordinates(parse(cat("BSR", i)))[1] - lengthleft * cos(alpha[i]);
+						y := geometry:-coordinates(parse(cat("BSR", i)))[2] - lengthleft * sin(alpha[i]);
+						geometry:-point(parse(cat("BSR", i)), [x, y]);
+						
+					else
+						
+						Alert(cat("Connection geometry: beam " ,i," cut profile left side: Alpha angle between beams outside range: ", angleBetweenBeams), warnings, 2);
+						
+					end if;
+					
+				end if;
+				
+				if cutright = "cut profile" then
+
+					angleBetweenBeams := abs(alpha[beamnumber[2]] - alpha[beamnumber[1]]);
+					
+					if angleBetweenBeams <= 90 * Unit('degree') and angleBetweenBeams >= minimumangle then
+					
+						if part = 1 then
+							if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
+								geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
+								geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
+							else
+								geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));							
+							end if;
+							
+						elif part = 2 then
+
+							if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
+								geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BER", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
+							else
+								geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
+							end if;
+
+						end if;
+
+						x := geometry:-coordinates(parse(cat("BEL", i)))[1] + lengthright * cos(alpha[i]);
+						y := geometry:-coordinates(parse(cat("BEL", i)))[2] + lengthright * sin(alpha[i]);
+						geometry:-point(parse(cat("BEL", i)), [x, y]);
+
+						x := geometry:-coordinates(parse(cat("BER", i)))[1] + lengthright * cos(alpha[i]);
+						y := geometry:-coordinates(parse(cat("BER", i)))[2] + lengthright * sin(alpha[i]);
+						geometry:-point(parse(cat("BER", i)), [x, y]);
+						
+					else
+
+						Alert(cat("Connection geometry: beam " ,i," cut profile right side: Alpha angle between beams outside range: ", angleBetweenBeams), warnings, 2);
+
+					end if;
+				end if;
+		
+				# 2. part, start- and endlines
+				geometry:-line(parse(cat("BLS", i)), [parse(cat("BSL", i)), parse(cat("BSR", i))]);
+				geometry:-line(parse(cat("BLE", i)), [parse(cat("BEL", i)), parse(cat("BER", i))]);	
+
+				# BLL...beam line left, BLR...beam line right, BLS...beam line start, BLE...beam line end
+				beamBoundarylines := [op(beamBoundarylines), parse(cat("BLL", i)), parse(cat("BLR", i)), parse(cat("BLS", i)), parse(cat("BLE", i))];
+
+				# add beam points to list													
+				beamPoints := [op(beamPoints), parse(cat("BSC", i)), parse(cat("BEC", i))];
+				beamPoints := [op(beamPoints), parse(cat("BSL", i)), parse(cat("BEL", i)), parse(cat("BSR", i)), parse(cat("BER", i))];
+
+			end do;
+
+			graphicsElements["beamBoundarylines"] := beamBoundarylines;
+			graphicsElements["beamPoints"] := beamPoints;
+			graphicsElements["alpha"] := alpha;		# grain direction per beam id, used by the opening drawing
+			graphicsElements["beamIds"] := beamIds;	# "1", "2", "steel", in processing order
+			graphicsElements["h"] := h;			# section height of the last beam processed (opening drawing)
+		end if;
+		return NULL
+	end proc:
+
+
+	CalculateConnectionGeometry := proc(WhateverYouNeed::table)
+		description "Geometry and a-distances of the connection, every loadcase (CORE, headless-safe, backlog #6)";
+		BuildConnectionGeometry(WhateverYouNeed);
+		if MASTERALARM(WhateverYouNeed["warnings"]) = true then
+			return NULL
+		end if;
+		if assigned(WhateverYouNeed["calculations"]["structure"]["connection"])
+			and WhateverYouNeed["calculations"]["calculationtype"] = "NS-EN 1995-1-1, Section 8: Fasteners"
+			and CheckPointInPolygon(WhateverYouNeed) then		# same gate as in PlotResults
+			calculate_a_compute(WhateverYouNeed)
+		end if;
+		return NULL
+	end proc:
+
+
+	PlotResults := proc(WhateverYouNeed::table, {prebuilt::truefalse := false})
+		uses plots, plottools;
+		description "Plot results of calculation";
+		local structure, i, displayForceVectors, fastener, fasteners, fastenervalues, fastenerPointlist, results, scalefactor, r, alpha, geometryList, graphicsElements, warnings, sectiondataAll, h, annotations_a, annotations, x, y, beams, clr, minimumangle, plotitems, displayBlockShear, openingOutline, d_;
+
+		warnings := WhateverYouNeed["warnings"];
+		structure := WhateverYouNeed["calculations"]["structure"];
 		minimumangle := 15 * Unit('degree');
 		geometryList := [];	# list of geometry elements to be plotted
 		# displayPoints := [];
@@ -1381,6 +1685,11 @@ NODEFastenerPattern := module()
 
 		# https://www.mapleprimes.com/questions/242031-Redefinition-Of-Geometry-Object-Throws-Error
 		# You could instead pass 'H', within unevaluation quotes (ie. single right-ticks), if you want to re-use that name.
+
+		if not prebuilt or not type(WhateverYouNeed["calculatedvalues"]["graphicsElements"], table) then
+			BuildConnectionGeometry(WhateverYouNeed)		# CORE: fastener points, beam boundary lines
+		end if;
+		graphicsElements := WhateverYouNeed["calculatedvalues"]["graphicsElements"];
 
 		if MASTERALARM(warnings) = false then
 
@@ -1421,8 +1730,6 @@ NODEFastenerPattern := module()
 
 				# Fasteners
 				for i from 1 to numelems(fasteners) do
-					geometry:-point(parse(cat("F", i)), convert~(convert(fasteners[i], list), 'unit_free'));
-					fastenerPointlist := [op(fastenerPointlist), parse(cat("F", i))];
 					if assigned(WhateverYouNeed["calculations"]["structure"]["fastener"]["fastener_d"]) = false then										
 						geometryList := [op(geometryList), parse(cat("F", i))('symbol' = 'solidcircle', 'color' = "SteelBlue", 'symbolsize' = r)];
 					else										
@@ -1446,7 +1753,6 @@ NODEFastenerPattern := module()
 					end if;
 					
 				end do;
-				graphicsElements["fastenerPointlist"] := fastenerPointlist;
 
 				#if assigned(WhateverYouNeed["calculations"]["structure"]["fastener"]["fastener_d"]) = false then
 					# displayPoints := [op(displayPoints), pointplot((convert~)~(fasteners, 'unit_free'), symbol = 'solidcircle', 'color' = "SteelBlue", 'symbolsize' = r)]
@@ -1477,262 +1783,16 @@ NODEFastenerPattern := module()
 
 			# geometry of beams
 			# Beams
-			len := 100;		# length of beam
-			geometry:-point(O, [0, 0]);	# origo, letter "O"
-			beamBoundarylines := [];			
 			beams := table();
-			beamPoints := [];
-			alpha := table();
-			beamnumber := table();
-			# centerlines := table();
+			alpha := graphicsElements["alpha"];		# built by BuildConnectionGeometry
+			h := graphicsElements["h"];
 
-			if assigned(structure["connection"]) then       # find item number of 2 beams, will not be run in "Loads on Fastener Group"
-				
-				for part from 1 to 2 do
+			if assigned(structure["connection"]) then       # will not be run in "Loads on Fastener Group"
 
-					# check if we have a connection calculation with 2 items, or a different calculation with just 1 part
-					if WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 1 then
-						i := "1"
-					elif WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 2 then
-						next part
-					else
-						if assigned(structure["connection"][cat("connection", part)]) then
-							if structure["connection"][cat("connection", part)] = "Timber" then
-								beamnumber[part] := convert(part, string)
-							elif structure["connection"][cat("connection", part)] = "Steel" then
-								beamnumber[part] := "steel"
-							end if
-						end if;
-						i := beamnumber[part];		# "1", "2", "steel"
-					end if;
-		
-					alpha[i] := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("graindirection", i)]);
-		
-					# 1.) create center points and line
-					# 1a) BPC...Beam Point Center (point)
-					geometry:-point(parse(cat("BPC", i)), [len * cos(alpha[i]), len * sin(alpha[i])]);			
-					beamPoints := [op(beamPoints), parse(cat("BPC", i))];
-					# BC...Beam Center (line)
-					geometry:-line(parse(cat("BC", i)),  [O, parse(cat("BPC", i))]);			# centerline, from origo, letter "O" to beam endpoint B1, or B2
-
-					# 1b) centerlines[i] := line(A, B, color = red, linestyle = dash)
+				# centerlines
+				for i in graphicsElements["beamIds"] do
 					geometryList := [op(geometryList), parse(cat("BC", i))('color' = "Red", 'linestyle' = 'dashdot')];
-		
-					h := convert(sectiondataAll[i]["h"], 'unit_free');
-				
-					# 2.) create left and right beam sides
-					# 2a.)BOL...Beam Origo Left, BOR...Beam Origo Right
-					geometry:-point(parse(cat("BOL", i)), [geometry:-coordinates(O)[1] - h / 2 * sin(alpha[i]), geometry:-coordinates(O)[2] + h / 2 * cos(alpha[i])]);		# point on left side of beam grid line
-					geometry:-point(parse(cat("BOR", i)), [geometry:-coordinates(O)[1] + h / 2 * sin(alpha[i]), geometry:-coordinates(O)[2] - h / 2 * cos(alpha[i])]);		# point on right side of beam grid line
-					beamPoints := [op(beamPoints), parse(cat("BOL", i)), parse(cat("BOR", i))];
-
-					# 2b.) BLL...beam line left, BLR...beam line right
-					geometry:-ParallelLine(parse(cat("BLL", i)), parse(cat("BOL", i)), parse(cat("BC", i)));
-					geometry:-ParallelLine(parse(cat("BLR", i)), parse(cat("BOR", i)), parse(cat("BC", i)));
-
-					# 3.) create Beam Start and End Center points
-					# lengthleft := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], 'unit_free');				# could be "false"
-					# lengthright := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], 'unit_free');
-					lengthleft := ConvertUnitfree(cat("lengthleft", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], WhateverYouNeed);	# could be "false"
-					lengthright := ConvertUnitfree(cat("lengthright", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], WhateverYouNeed);
-
-					angleleft := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)]);				# could be "false"
-					angleright := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)]);
-					
-					cutleft := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutleft", i)];
-					cutright := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutright", i)];					
-
-					# BSC...Beam Start Center, BEC...Beam End Center (points), calculated with lengths
-					# length... = "false" should not be possible anymore, as we allow for parallel lines to other beam with values
-					x := geometry:-coordinates(O)[1] - lengthleft * cos(alpha[i]);
-					y := geometry:-coordinates(O)[2] - lengthleft * sin(alpha[i]);
-					geometry:-point(parse(cat("BSC", i)), [x, y]);
-
-					x := geometry:-coordinates(O)[1] + lengthright * cos(alpha[i]);
-					y := geometry:-coordinates(O)[2] + lengthright * sin(alpha[i]);
-					geometry:-point(parse(cat("BEC", i)), [x, y]);
-		
-					# 4.) create start and end line of beam
-					# 4a.) start (left) side beam
-					if angleleft <> "false" then
-						if angleleft < minimumangle or angleleft > 180 * Unit('degree') - minimumangle then
-							Alert("Angle left outside range", warnings, 2);
-							angleleft := 90 * Unit('degree');
-							WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)] := angleleft;   # data correction - keep in all modes
-							if WhateverYouNeed["calculations"]["suppress_gui"] = false then
-								SetProperty(cat("TextArea_angleleft", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleleft", i), angleleft, WhateverYouNeed), 2))
-							end if;
-						end if;
-						deltaangle := alpha[i] + angleleft;
-					else
-						deltaangle := alpha[i] + 90 * Unit('degree');	# temporary solution, should be cut to other beam
-					end if;
-
-					# coordinate for direction
-					x := geometry:-coordinates(parse(cat("BSC", i)))[1] + len * cos(deltaangle);
-					y := geometry:-coordinates(parse(cat("BSC", i)))[2] + len * sin(deltaangle);
-					geometry:-point(parse(cat("BSC_", i)), [x, y]);
-
-					# BLS...beam line start
-					geometry:-line(parse(cat("BLS", i)), [parse(cat("BSC", i)), parse(cat("BSC_", i))]);
-
-					# 4b.) end (right) side beam
-					if angleright <> "false" then
-				   		if angleright < minimumangle or angleright > 180 * Unit('degree') - minimumangle then
-							Alert("Angle right outside range", warnings, 2);
-							angleright := 90 * Unit('degree');
-							WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)] := angleright;  # data correction - keep in all modes
-							if WhateverYouNeed["calculations"]["suppress_gui"] = false then
-								SetProperty(cat("TextArea_angleright", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleright", i), angleright, WhateverYouNeed), 2))
-							end if;
-						end if;
-						deltaangle := alpha[i] + angleright;
-					else
-						deltaangle := alpha[i] + 90 * Unit('degree');	# temporary solution, should be cut to other beam
-					end if;
-
-					# coordinate for direction
-					x := geometry:-coordinates(parse(cat("BEC", i)))[1] + len * cos(deltaangle);
-					y := geometry:-coordinates(parse(cat("BEC", i)))[2] + len * sin(deltaangle);
-					geometry:-point(parse(cat("BEC_", i)), [x, y]);
-
-					# BLE...beam line end
-					geometry:-line(parse(cat("BLE", i)), [parse(cat("BEC", i)), parse(cat("BEC_", i))]);
-
-					# 5.) corner points of beams as intersection
-					# BSL...Beam Start Left, BSR...Beam Start Right
-					# BEL...Beam End Left, BER...Beam End Right
-					geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", i)), parse(cat("BLS", i)));
-					geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", i)), parse(cat("BLE", i)));
-					geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", i)), parse(cat("BLS", i)));
-					geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", i)), parse(cat("BLE", i)));
-				
 				end do;
-
-				# need to redefine line and segment positions if lines if they are cut
-				# probably enough to just move point positions
-				for part from 1 to 2 do
-
-					if WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 1 then
-						i := "1"
-					elif WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 2 then
-						next part		
-					else
-						i := beamnumber[part];		# "1", "2", "steel"
-					end if;
-
-					# lengthleft := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], 'unit_free');				# could be "false"
-					# lengthright := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], 'unit_free');
-					lengthleft := ConvertUnitfree(cat("lengthleft", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], WhateverYouNeed);	# could be "false"
-					lengthright := ConvertUnitfree(cat("lengthright", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], WhateverYouNeed);
-
-					angleleft := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)]);				# could be "false"
-					angleright := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)]);
-					
-					cutleft := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutleft", i)];
-					cutright := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutright", i)];
-					
-					if cutleft = "cut profile" then		# angleleft = false
-						
-						angleBetweenBeams := abs(alpha[beamnumber[2]] - alpha[beamnumber[1]]);
-
-						if angleBetweenBeams <= 90 * Unit('degree') and angleBetweenBeams >= minimumangle then
-							
-							if part = 1 then
-								
-								if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
-									geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));															
-								else
-									geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
-									geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
-								end if;															
-								
-							elif part = 2 then
-								
-								if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
-									geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
-								else
-									geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
-								end if;
-
-							end if;
-
-							x := geometry:-coordinates(parse(cat("BSL", i)))[1] - lengthleft * cos(alpha[i]);
-							y := geometry:-coordinates(parse(cat("BSL", i)))[2] - lengthleft * sin(alpha[i]);
-							geometry:-point(parse(cat("BSL", i)), [x, y]);
-
-							x := geometry:-coordinates(parse(cat("BSR", i)))[1] - lengthleft * cos(alpha[i]);
-							y := geometry:-coordinates(parse(cat("BSR", i)))[2] - lengthleft * sin(alpha[i]);
-							geometry:-point(parse(cat("BSR", i)), [x, y]);
-							
-						else
-							
-							Alert(cat("PlotResults beam " ,i," cut profile left side: Alpha angle between beams outside range: ", angleBetweenBeams), warnings, 2);
-							
-						end if;
-						
-					end if;
-					
-					if cutright = "cut profile" then
-
-						angleBetweenBeams := abs(alpha[beamnumber[2]] - alpha[beamnumber[1]]);
-						
-						if angleBetweenBeams <= 90 * Unit('degree') and angleBetweenBeams >= minimumangle then
-						
-							if part = 1 then
-								if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
-									geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
-									geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
-								else
-									geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));							
-								end if;
-								
-							elif part = 2 then
-
-								if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
-									geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BER", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
-								else
-									geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
-								end if;
-
-							end if;
-
-							x := geometry:-coordinates(parse(cat("BEL", i)))[1] + lengthright * cos(alpha[i]);
-							y := geometry:-coordinates(parse(cat("BEL", i)))[2] + lengthright * sin(alpha[i]);
-							geometry:-point(parse(cat("BEL", i)), [x, y]);
-
-							x := geometry:-coordinates(parse(cat("BER", i)))[1] + lengthright * cos(alpha[i]);
-							y := geometry:-coordinates(parse(cat("BER", i)))[2] + lengthright * sin(alpha[i]);
-							geometry:-point(parse(cat("BER", i)), [x, y]);
-							
-						else
-
-							Alert(cat("PlotResults beam " ,i," cut profile right side: Alpha angle between beams outside range: ", angleBetweenBeams), warnings, 2);
-
-						end if;
-					end if;
-			
-					# 2. part, start- and endlines
-					geometry:-line(parse(cat("BLS", i)), [parse(cat("BSL", i)), parse(cat("BSR", i))]);
-					geometry:-line(parse(cat("BLE", i)), [parse(cat("BEL", i)), parse(cat("BER", i))]);	
-
-					# BLL...beam line left, BLR...beam line right, BLS...beam line start, BLE...beam line end
-					beamBoundarylines := [op(beamBoundarylines), parse(cat("BLL", i)), parse(cat("BLR", i)), parse(cat("BLS", i)), parse(cat("BLE", i))];
-
-					# add beam points to list													
-					beamPoints := [op(beamPoints), parse(cat("BSC", i)), parse(cat("BEC", i))];
-					beamPoints := [op(beamPoints), parse(cat("BSL", i)), parse(cat("BEL", i)), parse(cat("BSR", i)), parse(cat("BER", i))];
-
-				end do;
-
-				graphicsElements["beamBoundarylines"] := beamBoundarylines;
-				graphicsElements["beamPoints"] := beamPoints;
 
 				# plot polygons
 				for i in {"1", "2", "steel"} do
@@ -1998,7 +2058,9 @@ NODEFastenerPattern := module()
 				if CheckPointInPolygon(WhateverYouNeed) then		# check if fasteners are inside of parts
 
 					if WhateverYouNeed["calculations"]["calculationtype"] = "NS-EN 1995-1-1, Section 8: Fasteners" then
-						calculate_a_compute(WhateverYouNeed);				# CORE: calculate a-values according to EC5, builds distance tables - REQUIRED HEADLESS
+						if not prebuilt then								# else done by CalculateConnectionGeometry
+							calculate_a_compute(WhateverYouNeed)			# CORE: a-values according to EC5, distance tables
+						end if;
 						calculate_a_writecomponents(WhateverYouNeed);		# PRESENTATION: write a-values to sheet (returns at once when suppress_gui)
 						annotations_a := calculate_a_render(WhateverYouNeed);	# PRESENTATION: plot annotations (empty set when suppress_gui)
 						displayBlockShear := BlockShearPath(WhateverYouNeed);	# calculate BlockShear
@@ -2009,9 +2071,7 @@ NODEFastenerPattern := module()
 						return
 					end if;
 
-					# LAYER-DEBT (Architecture Contract §2.3): render region. Full
-					# extraction into BuildConnectionGeometry + pure renderer pending;
-					# interim solution: guarded in-place.
+					# render region (geometry: BuildConnectionGeometry, backlog #6)
 					if WhateverYouNeed["calculations"]["suppress_gui"] = false then
 #
 						beams := convert(beams, list);
