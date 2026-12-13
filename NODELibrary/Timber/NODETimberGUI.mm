@@ -205,6 +205,17 @@ NODETimberGUI := module()
                 results["A_622"] := eval(WhateverYouNeed["sectiondata"]["b"] * structure["code_622"]["h_622"])
             end if;
 
+            # 6.4 k-factors (k_m_alpha, k_r, k_l, k_p, k_vol, k_dis) - computed
+            # in the calculation (backlog #10). Previously only
+            # ReadComponentsSpecific_EC5_6 computed them, and only for the
+            # actions all/section(s)/64: missing in headless runs, and k_m_alpha
+            # (which uses the design strengths, so k_mod and gamma_M) stale
+            # after a change of strength class, service class or load
+            # duration class.
+            if assigned(structure["code_64"]["ConstructionType"]) and WhateverYouNeed["materialdata"]["material"] = "timber" then
+                NODETimberEN1995:-calculate_k_64();
+            end if;
+
             if action = "CalculateAllLoadcases" or action = "calculateAllLoadcasesCleanup" then		# don't reset calculated values
 
                 # updateComponents := false
@@ -213,9 +224,11 @@ NODETimberGUI := module()
                 
                 # when running calculation of singular loadcase, global utilization values might not be correct anymore
                 disableTextAreaEtaMax(WhateverYouNeed);	# grey out all envelope fields, incl. per-check max
-                SetProperty("TextArea_etamax_max", 'enabled', "false");
-                SetProperty("TextArea_loadcaseMax", 'enabled', "false");
-                SetProperty("TextArea_warningsAll", 'enabled', "false");			
+                if NODEPresentation:-GuiActive() then		# headless callers (bridge, scripts) have no sheet
+                    SetProperty("TextArea_etamax_max", 'enabled', "false");
+                    SetProperty("TextArea_loadcaseMax", 'enabled', "false");
+                    SetProperty("TextArea_warningsAll", 'enabled', "false");
+                end if;
             
             else
 
@@ -229,8 +242,7 @@ NODETimberGUI := module()
                     HighlightResults(WhateverYouNeed["componentvariables"]["var_resultsdetails"], "deactivate");
                 end if;
             else
-                Alert("Undefined variable suppress_gui", warnings, 1);
-                DEBUG();
+                Alert("Undefined variable suppress_gui", warnings, 2);	# recorded; DEBUG() removed - it halts headless runs
             end if;
 
             # get force from loadcases[loadcase]
