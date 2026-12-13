@@ -141,18 +141,22 @@ tolerated (the `EnableComponentsmaxF` lesson).
 ## 4. Migration Backlog
 
 Priority = unblocks C1 first, then debt by blast radius. Acceptance for
-EVERY item: probe v3 green + C1 headless baselines to the digit
+EVERY item: probe v4 green + C1 headless baselines to the digit
 (812 ≈ 1.8115, 62net ≈ 1.5291, loadcase 13 governing) + 12 Limtreboka
 ULS examples unchanged.
+
+**Order after the 2026-12-13 C1 probe:** 3 → 5 → 6 → 4, then the rest. Items 3, 5 and 6
+are the blockers for a headless C1 run; only when all three are done can the C1
+baseline be produced in cmaple (probe: `docs/EC5-8 Headless Staged Probe.txt`).
 
 | # | Item | Action | Blocks | Status |
 |---|---|---|---|---|
 | 1 | `calculate_a` | Split compute/render; headless/bridge calls compute | **C1 / EC5_62net** | Done 2026-12-12 (`032a363`) |
 | 2 | `WriteValueToComponent` | Move to NODEPresentation w/ environment guard; keep signature — all callers inherit safety at once | **C1 / calculate_F_axR** | Done 2026-12-12 (`mig/2-WriteValueToComponent`); baselines pending |
-| 3 | `calculate_F_axR` | Trace → fix remaining headless hazard | **C1 / EC5_812** | Open |
+| 3 | `fastenervalues` init + catalogue lookup | New CORE `LookupFastenervalues` / `InitFastenervalues` (split out of the GUI reader `ReadComponentsSpecific_fastener`); `Main_EC5_8` calls `InitFastenervalues`; storage order fixed in `calculate_t` and `calculate_F_axR`. Original item ("trace `calculate_F_axR` hazard"): root cause was the missing `fastenervalues` table headless, not GUI writes | **C1 / EC5_812** | In progress (`mig/3-fastenervalues`) |
 | 4 | `EC5_62net` combo read | `ComponentExists` guard + `"f t,0,d"` headless default | C1 | Open |
-| 5 | `Main_EC5_8` `HighlightResults` sites (x6) | Guard at top of HighlightResults in NODEPresentation instead | robustness | Open |
-| 6 | `GetPointlist` | Promote headless table-reader to `ReadPattern(structure)` (CORE); delete GUI-reader branch; GUI reads pattern INTO the table only | removes permanent fork | Open |
+| 5 | GUI writes inside eta checks (`EC5_812` result loop, `HighlightResults` x6 in `Main_EC5_8`, similar in other checks) | Move to NODEPresentation / guard with `GuiActive()`; check returns eta first, renders after | **C1 / EC5_812** | Open |
+| 6 | Headless geometry: `GetPointlist` + connection geometry built outside `PlotResults` | Promote headless table-reader to `ReadPattern(structure)` (CORE); build `graphicsElements` (fastener points, boundary lines) in CORE, so `calculate_a_compute` runs headless before `calculate_n_ef`. Without it, `n_ef` silently uses no a1 distances (probe: EC5_812 = 1.278 instead of 1.8115) | **C1 / EC5_812 + EC5_62net** | Open |
 | 7 | `calculate_t_total` + kin | Move all stores above render blocks (law §2.3) | robustness | Open |
 | 8 | `Alert` | Confirm/ensure warnings-table-only; move rendering out | robustness | Open |
 | 9 | `checkAnchorageLength` | Verify export home + qualify call in Main | hygiene | Open |
@@ -276,6 +280,7 @@ Releases are **capability- or milestone-based, not calendar-based**:
 | 2026-12-12 | §5.1 | Branch from the active campaign branch, not `main`; push after each merge | Actual workflow: campaign branches (`COP-n-<city>`) collect work and merge to `main` at release |
 | 2026-12-12 | §5.2.1 | Clean build = `build.ps1` green | Command-line build added (`NODELibrary/build/*.mpl`, `build.ps1`) |
 | 2026-12-12 | §5.2.7 | Peer review replaced by recorded baselines + AI-assisted review | Single maintainer of calculation code; no second reviewer available |
+| 2026-12-13 | §4 | Items 3, 5, 6 rewritten; order 3 → 5 → 6 → 4 | Headless C1 probe: missing `fastenervalues` table, GUI writes in EC5_812, a-distances only computed during plotting (silent wrong n_ef) |
 
 ---
 

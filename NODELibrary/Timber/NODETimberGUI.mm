@@ -682,6 +682,10 @@ NODETimberGUI := module()
             # are we running in a readin mode from XMLImport, prohibit change of section in MaterialChanged
             calculations["XMLImport"] := false;
 
+            # create and fill fastenervalues from the catalogue if missing (headless runs);
+            # no-op in the Maple window, where ReadComponentsSpecific_fastener already did it
+            InitFastenervalues(WhateverYouNeed);	# NODETimberLibrary, backlog #3
+
             checkServiceclass(WhateverYouNeed);	# Annex
 
             # geometry dependent routines will not be run when calculating all loadcases
