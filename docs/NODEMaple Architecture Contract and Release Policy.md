@@ -188,6 +188,22 @@ it is the first customer of this architecture).
 - The merged branch is deleted; the campaign branch is pushed to the
   server after each merge (it is the backup).
 
+**Servers (since 2026-12-13):**
+
+| Remote | Server | Used for |
+|---|---|---|
+| `origin` | GitHub (`Anthrazit68/NODEMaple`) | Daily work: every push, all branches, the full workbook (LFS) history |
+| `codeberg` | Codeberg (`Anthrazit68/NODEMaple`) | Releases only: `main` and its tags, pushed when a release is cut (§5.3) |
+
+- There is no mirror between the two servers; each push goes to one
+  server explicitly. A plain `git push` goes to GitHub.
+- At a release: `git push codeberg main --tags`, then check that
+  Codeberg serves every workbook of `main` (LFS batch API, operation
+  download). Codeberg limits LFS storage per account.
+- Codeberg keeps only the workbook files of the current `main`. Older
+  workbook versions are removed on its LFS settings page after a
+  release; their complete history stays on GitHub.
+
 ### 5.2 Definition of Merged
 
 Applies to every merge into the campaign branch and into `main`.
@@ -281,6 +297,7 @@ Releases are **capability- or milestone-based, not calendar-based**:
 | 2026-12-12 | §5.2.1 | Clean build = `build.ps1` green | Command-line build added (`NODELibrary/build/*.mpl`, `build.ps1`) |
 | 2026-12-12 | §5.2.7 | Peer review replaced by recorded baselines + AI-assisted review | Single maintainer of calculation code; no second reviewer available |
 | 2026-12-13 | §4 | Items 3, 5, 6 rewritten; order 3 → 5 → 6 → 4 | Headless C1 probe: missing `fastenervalues` table, GUI writes in EC5_812, a-distances only computed during plotting (silent wrong n_ef) |
+| 2026-12-13 | §5.1 | GitHub = daily work (`origin`), Codeberg = releases only (`codeberg`); mirror removed | Codeberg refused LFS uploads ("quota exceeded"; 1.8 GB of workbook history); the two-URL push sent LFS files to one server only |
 
 ---
 
