@@ -16,3 +16,6 @@ savelib('NODEXML', target):
 $include "Tools/NODEDocumentCommon.mm"
 savelib('NODEDocumentCommon', target):
 
+$include "Tools/NODEBridge.mm"
+savelib('NODEBridge', target):
+
