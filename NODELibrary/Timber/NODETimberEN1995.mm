@@ -31,7 +31,7 @@ NODETimberEN1995 := module()
 	       
 	       # version   not working as it already is defined in NODEFunctions
 	       
-	local ModuleLoad, EC5_615_EN, EC5_615_NTI, calculate_k_c90, calculate_F_90R, calculate_F_vR, 
+	local ModuleLoad, EC5_812_render, EC5_615_EN, EC5_615_NTI, calculate_k_c90, calculate_F_90R, calculate_F_vR, 
 		calculate_alpha_rope, calculate_k_ef, calculate_f_axk, calculate_f_headk, calculate_f_hk, calculate_F_vR_89_810, calculate_amin_alpha,
 		PrintMinimumdistance, calculate_amin_steel, calculate_n_ef_872, f_k1k;
 

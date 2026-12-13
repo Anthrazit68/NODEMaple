@@ -81,8 +81,10 @@
 #   - NS-EN 1995-1-1, Section 8: Fasteners ........ member data rebuilt
 #     from catalogue into materialdataAll/sectiondataAll; dispatch action
 #     "calculation" per loadcase, batch gate FALSE; post-import geometry
-#     audit still pending - EXPERIMENTAL until compared against the
-#     interactive baseline (C1: max 1.8115, 62net 1.5291, loadcase 13).
+#     audit still pending. VALIDATED 2026-12-13 against the interactive
+#     baseline (C1: max 1.8115, 62net 1.5291, loadcase 13; loadcases 6
+#     and 8 also match). Per-loadcase etas are read from results["eta"]
+#     (results["etamax"] is only filled by "Calculate all loadcases").
 #
 # Known limitations (inherited, documented):
 #   - Multi-position files: the calculationtype input selects the type,
@@ -174,7 +176,7 @@ def mstr(s):
 #               28-Nov failure mode)
 #   eta_table - where the dispatch writes per-check etas; table
 #               INDICES are the check codes, "max" is the maximum
-#               (beam: results["eta"]; fastener: results["etamax"])
+#               (beam and fastener: results["eta"])
 #   flag_true - whether the dispatch wants calculatingAllLoadcases=true
 # ---------------------------------------------------------------------------
 
@@ -252,7 +254,7 @@ REGISTRY = {
             'printf("REC|template|material2|%s\\n", aset["activematerial2"]):',
         ],
         "dispatch": 'NODETimberGUI:-Main_EC5_8("calculation"):',
-        "eta_table": 'WhateverYouNeed["results"]["etamax"]',
+        "eta_table": 'WhateverYouNeed["results"]["eta"]',
         "flag_true": False,
     },
 }

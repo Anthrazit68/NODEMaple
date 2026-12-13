@@ -730,6 +730,10 @@ NODEFunctions := module()
 		description "Highlite detailed results";
 		local dummy, i, fillcolor;
 
+		if not NODEPresentation:-GuiActive() then		# colours only; nothing to do without a GUI
+			return NULL
+		end if;
+
 		if action = "highlight" then 
 			fillcolor := "Gold"
 		elif action = "deactivate" then

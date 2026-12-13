@@ -163,7 +163,7 @@ calculate_t_total := proc()
 		plural := "s"
 	end if;
 	dummy := cat(WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"], " shearplane", plural, ": ",SubstituteAll(dummy, "1x", ""), " = ",convert(t_total, 'unit_free'), "mm");		# trenger ikke 1x
-	if WhateverYouNeed["calculations"]["suppress_gui"] = false then
+	if NODEPresentation:-GuiActive() then
     	SetProperty("TextArea_ConnectionBuildup", 'value', convert(dummy, string));
 	end if;
 
@@ -400,10 +400,59 @@ end proc:
 
 
 # checking capacity of forces in grain direction
+EC5_812_render := proc(crit)
+	description "8.1.2: write the values of the critical fastener to the sheet (PRESENTATION)";
+	local ind, dummy, i;
+
+	if not NODEPresentation:-GuiActive() or not type(crit, table) then
+		return NULL
+	end if;
+
+	# reset
+	for ind in {"a", "b", "c", "d", "e", "f", "g", "h", "j", "k", "l", "m"} do
+		dummy := cat("MathContainer_F_vRk", ind);
+		SetProperty(dummy, 'value', 0);
+	end do;
+
+	# write out values
+	# https://www.mapleprimes.com/questions/232543-Tables-And-Indexing?sq=232543
+	# https://www.mapleprimes.com/questions/234098-Loop-Over-Table
+	for ind in indices(crit["F_vRk_ind"], 'nolist') do
+		dummy := cat("MathContainer_F_vRk", ind);
+		SetProperty(dummy, 'value', round2(convert(crit["F_vRk_ind"][ind], 'units', 'kN'), 1));
+	end do;
+
+	SetProperty("MathContainer_alpha_rope", 'value', crit["alpha_rope"]);
+	SetProperty("MathContainer_F_vRk", 'value', round2(convert(crit["F_vRk"], 'units', 'kN'), 1));		# including shearplanes
+	SetProperty("MathContainer_F_vRd", 'value', round2(convert(crit["F_vRd"], 'units', 'kN'), 1));
+	SetProperty("MathContainer_F_vefRd", 'value', round2(convert(crit["F_vefRd"], 'units', 'kN'), 1));
+	SetProperty("TextArea_FvRk_critNode", 'value', crit["fastener"]);
+
+	for i in {"1", "2"} do
+		
+		if assigned(crit["k_n_efa"][i]) then
+			SetProperty(cat("TextArea_k_n_efa", i), 'value', round2(crit["k_n_efa"][i], 2));
+		end if;
+
+		dummy := cat("MathContainer_f_h0k", i);
+		if ComponentExists(dummy) then
+			SetProperty(dummy, 'value', round2(crit["f_h0k"][i], 1))
+		end if;	
+
+		dummy := cat("MathContainer_f_hk", i);
+		if ComponentExists(dummy) then
+			SetProperty(dummy, 'value', round2(crit["f_hk"][i], 1))
+		end if;	
+		
+	end do;
+	return NULL
+end proc:
+
+
 EC5_812 := proc()
 	description "8.1.2 Multiple fastener connections";
 	local usedcode, comments, ForcesInConnection, part, alphaForce, alphaBeam, alpha, warnings, structure, k_n_ef0, F_vefRd, fastener, eta_n_ef, eta, etamax, 
-		F_vEd, ind, val, dummy, fastenervalues, i, k_n_efa, firstrun_FvR, firstrun_ShearConnector, ShearConnector;
+		F_vEd, ind, val, dummy, fastenervalues, i, k_n_efa, firstrun_FvR, firstrun_ShearConnector, ShearConnector, crit;
 
 	warnings := WhateverYouNeed["warnings"];
 	structure := WhateverYouNeed["calculations"]["structure"];	
@@ -513,43 +562,18 @@ EC5_812 := proc()
 
 					etamax := eta;
 
-					# reset					
-					for ind in {"a", "b", "c", "d", "e", "f", "g", "h", "j", "k", "l", "m"} do
-						dummy := cat("MathContainer_F_vRk", ind);
-						SetProperty(dummy, 'value', 0);
-					end do;
-
-					# write out values
-					# https://www.mapleprimes.com/questions/232543-Tables-And-Indexing?sq=232543
-					# https://www.mapleprimes.com/questions/234098-Loop-Over-Table
-					for ind in indices(fastenervalues["F_vRk_ind"], 'nolist') do
-						dummy := cat("MathContainer_F_vRk", ind);
-						SetProperty(dummy, 'value', round2(convert(fastenervalues["F_vRk_ind"][ind], 'units', 'kN'), 1));
-					end do;
-
-					SetProperty("MathContainer_alpha_rope", 'value', fastenervalues["alpha_rope"]);
-					SetProperty("MathContainer_F_vRk", 'value', round2(convert(fastenervalues["F_vRk"] + fastenervalues["F_vRk_89_810"], 'units', 'kN'), 1));		# including shearplanes
-					SetProperty("MathContainer_F_vRd", 'value', round2(convert(fastenervalues["F_vRd"] + fastenervalues["F_vRd_89_810"], 'units', 'kN'), 1));
-					SetProperty("MathContainer_F_vefRd", 'value', round2(convert(F_vefRd[part], 'units', 'kN'), 1));
-					SetProperty("TextArea_FvRk_critNode", 'value', fastener);
-
-					for i in {"1", "2"} do
-						
-						if assigned(k_n_efa[i]) then
-							SetProperty(cat("TextArea_k_n_efa", i), 'value', round2(k_n_efa[i], 2));
-						end if;
-
-						dummy := cat("MathContainer_f_h0k", i);
-						if ComponentExists(dummy) then
-							SetProperty(dummy, 'value', round2(WhateverYouNeed["calculatedvalues"]["f_h0k"][i], 1))
-						end if;	
-
-						dummy := cat("MathContainer_f_hk", i);
-						if ComponentExists(dummy) then
-							SetProperty(dummy, 'value', round2(fastenervalues["f_hk"][i], 1))
-						end if;	
-						
-					end do;
+					# store the values of the critical fastener (CORE); rendered after the loops
+					crit := table([
+						"F_vRk_ind" = copy(fastenervalues["F_vRk_ind"]),
+						"alpha_rope" = fastenervalues["alpha_rope"],
+						"F_vRk" = fastenervalues["F_vRk"] + fastenervalues["F_vRk_89_810"],		# including shearplanes
+						"F_vRd" = fastenervalues["F_vRd"] + fastenervalues["F_vRd_89_810"],
+						"F_vefRd" = F_vefRd[part],
+						"fastener" = fastener,
+						"k_n_efa" = copy(k_n_efa),
+						"f_h0k" = copy(WhateverYouNeed["calculatedvalues"]["f_h0k"]),
+						"f_hk" = copy(fastenervalues["f_hk"])
+					]);
 
 				end if;
 				
@@ -558,6 +582,12 @@ EC5_812 := proc()
 		end do;		
 
 	end do;	
+
+	# store first (law 2.3), then render
+	if type(crit, table) then
+		WhateverYouNeed["results"]["EC5_812_critical"] := eval(crit)
+	end if;
+	EC5_812_render(crit);
 
 	if ComponentExists("TextArea_eta812_active") then
 		if etamax > 1 then 
