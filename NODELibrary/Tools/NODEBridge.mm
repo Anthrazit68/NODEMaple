@@ -23,6 +23,7 @@
 #   Session(calculationtype)          headless start of a calculation type
 #   ImportXML(file)                   XML import + parse check + member data
 #   RunLoadcases(names)               loadcase loop, prints the REC lines
+#   SetMember(material, section)      EC5-6: active member from the catalogue
 #   ExportXML(file)                   save the session to XML
 #   RunXML(file, calculationtype)     Session + ImportXML + RunLoadcases
 #
@@ -30,6 +31,11 @@
 #   REC|lv|text|<loadvariables>       REC|template|<key>|<value>
 #   REC|lcorder|text|<names>          REC|lc|<lc>|etamax|<eta>
 #   REC|eta|<lc>|<code>|<eta>         REC|code|<lc>|<code>|-
+#   REC|usedcode|<lc>|<ref>|<text>    (equation reference and description
+#                                      of the governing check, if the
+#                                      calculation provides them)
+#   REC|summary|governingusedcode|<ref>
+#   REC|summary|governingdescription|<text>
 #   REC|summary|etamax|<eta>          REC|summary|governingloadcase|<lc>
 #   REC|summary|governingcode|<code>  REC|summary|failed|<n>
 #   ERR|<message>                     DBG|<anything>
@@ -50,7 +56,7 @@ NODEBridge := module()
 	description "Headless entry points for Grasshopper and scripts";
 	option package;
 
-	export Session, ImportXML, RunLoadcases, ExportXML, RunXML, Registry;
+	export Session, ImportXML, SetMember, RunLoadcases, ExportXML, RunXML, Registry;
 
 	local Call, PrepareEC5_6, PrepareEC5_8, ParseCheck, GoverningCheck;
 
@@ -192,32 +198,59 @@ NODEBridge := module()
 
 
 	# --------------------------------------------------------------------------
-	# EC5-6: rebuild the active material and section from the catalogue.
+	# EC5-6 after an XML import: the active member must be one of the file's.
 	# --------------------------------------------------------------------------
 	PrepareEC5_6 := proc()
 		global WhateverYouNeed;
-		local aset, am, as_;
+		local aset;
 		aset := WhateverYouNeed["calculations"]["activesettings"];
-		am := aset["activematerial"];
-		as_ := aset["activesection"];
-		if not assigned(WhateverYouNeed["materials"][am]) then
-			error "active material %1 not in file", am;
+		if not assigned(WhateverYouNeed["materials"][aset["activematerial"]]) then
+			error "active material %1 not in file", aset["activematerial"];
 		end if;
-		if not assigned(WhateverYouNeed["sections"][as_]) then
-			error "active section %1 not in file", as_;
+		if not assigned(WhateverYouNeed["sections"][aset["activesection"]]) then
+			error "active section %1 not in file", aset["activesection"];
 		end if;
-		Call("NODETimberEN1995:-GetMaterialdata", am, WhateverYouNeed);
+		SetMember(aset["activematerial"], aset["activesection"]);
+	end proc;
+
+
+	# --------------------------------------------------------------------------
+	# EC5-6: active material and section from the catalogue, by name, e.g.
+	#   SetMember("GL 30c / Service class 1 / Medium-term", "Rectangular / 140x585")
+	# --------------------------------------------------------------------------
+	SetMember := proc(material::string, section::string)
+		global WhateverYouNeed;
+		if not assigned(WhateverYouNeed["bridge"]) then
+			error "no session - call NODEBridge:-Session first";
+		end if;
+		try
+			Call("NODETimberEN1995:-GetMaterialdata", material, WhateverYouNeed);
+		catch:
+			error "material %1 not found in the catalogue (%2)", material,
+			      StringTools:-FormatMessage(lastexception[2..-1]);
+		end try;
 		if not assigned(WhateverYouNeed["materialdata"]["name"]) then
-			error "GetMaterialdata failed for %1 (catalogue?)", am;
+			error "material %1 not found in the catalogue", material;
 		end if;
-		Call("NODETimberEN1995:-GetSectiondata", as_, WhateverYouNeed);
+		try
+			Call("NODETimberEN1995:-GetSectiondata", section, WhateverYouNeed);
+		catch:
+			error "section %1 not found in the catalogue (%2)", section,
+			      StringTools:-FormatMessage(lastexception[2..-1]);
+		end try;
 		if not assigned(WhateverYouNeed["sectiondata"]["name"]) then
-			error "GetSectiondata failed for %1 (catalogue?)", as_;
+			error "section %1 not found in the catalogue", section;
 		end if;
-		WhateverYouNeed["materials"][am] := eval(WhateverYouNeed["materialdata"]);
-		WhateverYouNeed["sections"][as_] := eval(WhateverYouNeed["sectiondata"]);
-		printf("REC|template|material|%s\n", am);
-		printf("REC|template|section|%s\n", as_);
+		if not assigned(WhateverYouNeed["sectiondata"]["sectiontype"]) then
+			WhateverYouNeed["sectiondata"]["sectiontype"] := "Rectangular";
+		end if;
+		WhateverYouNeed["materials"][material] := eval(WhateverYouNeed["materialdata"]);
+		WhateverYouNeed["sections"][section] := eval(WhateverYouNeed["sectiondata"]);
+		WhateverYouNeed["calculations"]["activesettings"]["activematerial"] := material;
+		WhateverYouNeed["calculations"]["activesettings"]["activesection"] := section;
+		printf("REC|template|material|%s\n", material);
+		printf("REC|template|section|%s\n", section);
+		return true;
 	end proc;
 
 
@@ -277,8 +310,8 @@ NODEBridge := module()
 	# --------------------------------------------------------------------------
 	RunLoadcases := proc(names::list := [])
 		global WhateverYouNeed;
-		local reg, lcnames, lcname, etatab, emax, code, k,
-		      overallmax, maxlc, maxcode, failed;
+		local reg, lcnames, lcname, etatab, emax, code, k, lc, comments, uc, ud,
+		      overallmax, maxlc, maxcode, maxuc, maxud, failed;
 
 		if not assigned(WhateverYouNeed["bridge"]) then
 			error "no session - call NODEBridge:-Session first";
@@ -295,7 +328,7 @@ NODEBridge := module()
 			error "no loadcases to run";
 		end if;
 
-		overallmax := 0; maxlc := ""; maxcode := ""; failed := 0;
+		overallmax := 0; maxlc := ""; maxcode := ""; maxuc := ""; maxud := ""; failed := 0;
 		WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := reg["batch"];
 		try
 			for lcname in lcnames do
@@ -304,7 +337,12 @@ NODEBridge := module()
 					failed := failed + 1;
 					next;
 				end if;
-				printf("DBG|lc|%s|loaded\n", lcname);
+				# force echo: every field set in the loadcase
+				lc := WhateverYouNeed["calculations"]["loadcases"][lcname];
+				printf("DBG|lc|%s|%s\n", lcname, StringTools:-Join(
+					[seq(cat(k, "=", convert(evalf(lc[k]), string)),
+					     k = sort(remove(x -> x = "name" or lc[x] = "false" or lc[x] = false,
+					                     map(convert, [indices(lc, 'nolist')], string))))], ","));
 				WhateverYouNeed["calculations"]["activesettings"]["activeloadcase"] := lcname;
 				try
 					Call(reg["main"], reg["action"]);
@@ -318,8 +356,17 @@ NODEBridge := module()
 					end do;
 					code := GoverningCheck(etatab);
 					printf("REC|code|%s|%s|-\n", lcname, code);
+					uc := ""; ud := "";
+					comments := WhateverYouNeed["results"]["comments"];
+					if type(comments, table) and assigned(comments["usedcode"]) then
+						uc := convert(comments["usedcode"], string);
+						if assigned(comments["usedcodeDescription"]) then
+							ud := convert(comments["usedcodeDescription"], string);
+						end if;
+						printf("REC|usedcode|%s|%s|%s\n", lcname, uc, ud);
+					end if;
 					if emax > overallmax then
-						overallmax := emax; maxlc := lcname; maxcode := code;
+						overallmax := emax; maxlc := lcname; maxcode := code; maxuc := uc; maxud := ud;
 					end if;
 				catch:
 					printf("ERR|calculation failed for %s: %a\n", lcname, [lastexception]);
@@ -343,6 +390,8 @@ NODEBridge := module()
 		printf("REC|summary|etamax|%a\n", overallmax);
 		printf("REC|summary|governingloadcase|%s\n", maxlc);
 		printf("REC|summary|governingcode|%s\n", maxcode);
+		printf("REC|summary|governingusedcode|%s\n", maxuc);
+		printf("REC|summary|governingdescription|%s\n", maxud);
 		printf("REC|summary|failed|%d\n", failed);
 		return failed;
 	end proc;
