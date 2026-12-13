@@ -419,7 +419,7 @@ calculate_t := proc()
 
 				if evalf(ls * sin(alphaScrew)) > t["2"] + t["steel"] then
 
-					Alert(cat(chosenFastener, " too long", warnings, 5));
+					Alert(cat(chosenFastener, " too long"), warnings, 5);
 					return
 
 				elif (chosenFastener = "Nail" and nailSurface = "smooth" and t_pen < 8 * d) or t_pen < 6 * d then		# 8.3.1.2				

@@ -305,7 +305,7 @@ calculate_F_vR := proc(alpha::table)
 
 			else
 
-				Alert(cat("Warning: Steel - timber connection with undefined fastener ",calculatedFastener, " and ", shearplanes, "shearplanes", warnings, 3))
+				Alert(cat("Steel - timber connection with undefined fastener ", calculatedFastener, " and ", shearplanes, " shearplanes"), warnings, 3)
 
 			end if;
 			
