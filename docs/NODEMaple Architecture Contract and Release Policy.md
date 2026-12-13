@@ -156,7 +156,7 @@ them too; the probe (`docs/EC5-8 Headless Staged Probe.txt`, v5) is all green.
 | 1 | `calculate_a` | Split compute/render; headless/bridge calls compute | **C1 / EC5_62net** | Done 2026-12-12 (`032a363`) |
 | 2 | `WriteValueToComponent` | Move to NODEPresentation w/ environment guard; keep signature — all callers inherit safety at once | **C1 / calculate_F_axR** | Done 2026-12-13 (merged `42f938b`) |
 | 3 | `fastenervalues` init + catalogue lookup | New CORE `LookupFastenervalues` / `InitFastenervalues` (split out of the GUI reader `ReadComponentsSpecific_fastener`); `Main_EC5_8` calls `InitFastenervalues`; storage order fixed in `calculate_t` and `calculate_F_axR`. Original item ("trace `calculate_F_axR` hazard"): root cause was the missing `fastenervalues` table headless, not GUI writes | **C1 / EC5_812** | Done 2026-12-13 (merged `b8e3a70`) |
-| 4 | `EC5_62net` combo read | `ComponentExists` guard + `"f t,0,d"` headless default | C1 | Open |
+| 4 | `EC5_62net` combo read | The guard + `"f t,0,d"` default already existed. Real gap: the tension/compression choice lived only in the sheet's ComboBox, so XML files and headless runs lost it. Now stored in `structure["connection"]["Anet_pargrain1/2"]` (sheet read and restore, XML attribute, bridge); `EC5_62net` reads it and records a warning when it falls back to tension | C1 | Done 2026-12-13 (`mig/4-62net-combo`) |
 | 5 | GUI writes inside eta checks (`EC5_812` result loop, `HighlightResults` x6 in `Main_EC5_8`, similar in other checks) | Move to NODEPresentation / guard with `GuiActive()`; check returns eta first, renders after | **C1 / EC5_812** | Done 2026-12-13 (`mig/5-eta-check-gui`): `EC5_812` stores the critical fastener, `EC5_812_render` draws it; `HighlightResults` and `PrintMinimumdistance` colours guarded. C1 runs headless through `Main_EC5_8` |
 | 6 | Headless geometry: `GetPointlist` + connection geometry built outside `PlotResults` | Promote headless table-reader to `ReadPattern(structure)` (CORE); build `graphicsElements` (fastener points, boundary lines) in CORE, so `calculate_a_compute` runs before `calculate_n_ef` without the plotting step. Since #5 the full single-loadcase run (`Main_EC5_8("calculation")`) is correct headless, because `PlotResults` runs `calculate_a_compute` and only skips drawing. Still wrong without #6: "Calculate all loadcases" (skips `PlotResults`) and direct callers such as the probe (EC5_812 = 1.278 instead of 1.8115) | batch mode, layering | Done 2026-12-13 (`mig/6-headless-geometry`): CORE `BuildConnectionGeometry` + exported `CalculateConnectionGeometry` (geometry, a-distances) run in `Main_EC5_8` for a single loadcase; `PlotResults(..., prebuilt = true)` only draws. "Calculate all loadcases" (and the Grasshopper bridge) keeps all geometry-dependent values of the last single calculation, as before (the geometry does not depend on the loadcase). Probe v5 green (812 = 1.8115, 62net = 1.5291) |
 | 7 | `calculate_t_total` + kin | Move all stores above render blocks (law §2.3) | robustness | Open |
@@ -172,7 +172,7 @@ Items 12 and 13 share one mechanism (a "code context": generation + national ann
 designed together, after the headless blockers (3, 5, 6) are done.
 
 **Out of scope (explicitly):** XML format changes (except the code-context settings of items 12
-and 13); new calculation features;
+and 13, and the `Anet_pargrain1/2` connection attributes of item 4); new calculation features;
 the GH-parameter fastener mode (runs AFTER the backlog, on clean layers —
 it is the first customer of this architecture).
 
@@ -310,6 +310,7 @@ Releases are **capability- or milestone-based, not calendar-based**:
 | 2026-12-13 | §4 | Items 12 (Eurocode generation), 13 (national annex) and 14 (README servers) added; XML out-of-scope rule narrowed for them | Upcoming 2nd generation Eurocodes; procedures and data currently assume the Norwegian annex |
 | 2026-12-13 | §4 | #5 done; #6 no longer blocks the C1 baseline, rescoped to batch mode and direct callers | C1 runs headless through the runner after #5 and matches the interactive baseline |
 | 2026-12-13 | §4 | #6 done; acceptance criterion now probe v5 | Geometry and a-distances calculated in CORE (single loadcase, as before); probe green with the C1 baseline |
+| 2026-12-13 | §4 | #4 done; XML gets the `Anet_pargrain1/2` connection attributes | The 6.2net tension/compression choice was lost in XML files and headless runs (silently treated as tension); files without it still default to tension |
 
 ---
 

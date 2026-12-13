@@ -607,6 +607,7 @@ NODETimberGUI := module()
         calculations["loadvariables"] := calculations["loadvariables"] union var_loadvariables;
 
         WhateverYouNeed["componentvariables"]["var_connection_cut"] := var_connection_cut;
+        WhateverYouNeed["componentvariables"]["var_connection_netsection"] := {"Anet_pargrain1", "Anet_pargrain2"};	# 6.2net: "f t,0,d" / "f c,0,d" (backlog #4)
         WhateverYouNeed["componentvariables"]["var_connection_length"] := var_connection_length;
         WhateverYouNeed["componentvariables"]["var_connection_angle"] := var_connection_angle;
         WhateverYouNeed["componentvariables"]["var_connection_graindirection"] := {"graindirection1", "graindirection2", "graindirectionsteel"};
@@ -936,6 +937,14 @@ NODETimberGUI := module()
         end if;
 
         activesettings["calculate_814_NA_DE"] := GetProperty("CheckBox_calculate_814_NA_DE", 'value');
+
+        # 6.2net: tension or compression check per member, read on every action (the combo boxes
+        # only trigger "calculation"), stored with the connection for XML and headless runs (backlog #4)
+        for dummy in WhateverYouNeed["componentvariables"]["var_connection_netsection"] do
+            if ComponentExists(cat("ComboBox_", dummy)) then
+                connection[dummy] := GetProperty(cat("ComboBox_", dummy), 'value')
+            end if;
+        end do;
 
         # calculatedvalues
         
