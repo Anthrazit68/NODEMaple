@@ -515,7 +515,9 @@ NODEFunctions := module()
 			end if;
 		end do;
 
-		if ComponentExists("TextArea_etamax") then
+		# TextArea_etamax: CalculateAllLoadcases re-enables it only when etamax is not a table,
+		# so grey it out only in that case (otherwise it would stay grey for good)
+		if not type(WhateverYouNeed["results"]["etamax"], table) and ComponentExists("TextArea_etamax") then
 			SetProperty("TextArea_etamax", 'enabled', "false");
 		end if;
 		return NULL

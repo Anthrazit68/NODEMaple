@@ -685,8 +685,9 @@ NODETimberGUI := module()
             calculations["XMLImport"] := false;
 
             # create and fill fastenervalues from the catalogue if missing (headless runs);
-            # no-op in the Maple window, where ReadComponentsSpecific_fastener already did it
+            # in the Maple window only when missing, as ReadComponentsSpecific_fastener already did it
             InitFastenervalues(WhateverYouNeed);	# NODETimberLibrary, backlog #3
+            fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];	# the table may have been created just now
 
             checkServiceclass(WhateverYouNeed);	# Annex
 
