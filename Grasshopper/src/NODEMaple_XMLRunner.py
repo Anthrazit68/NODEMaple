@@ -29,7 +29,7 @@
 #                         (branch i = loadcase i; governing check =
 #                         last item of a branch)
 #   check_tree         : check code per eta - item i labels item i in
-#                         eta_tree (Maple-quoted, "616" etc.)
+#                         eta_tree (616, 6.1.7, ... - no quotes)
 #   etamax_tree        : max eta per loadcase (-1 if none)
 #   code_tree          : governing check code per loadcase
 #   eta_max            : global maximum utilization over all cases

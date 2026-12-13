@@ -96,7 +96,7 @@ Output:
                        ascending (branch i = loadcase i; governing
                        check = last item of a branch)
   check_tree         : check code per eta - item i labels item i
-                       in eta_tree (Maple-quoted, "616" etc.)
+                       in eta_tree (616, 6.1.7, ... - no quotes)
   etamax_tree        : max eta per loadcase (-1 if none)
   code_tree          : governing check "<code> <description>"
                        per loadcase
@@ -480,20 +480,20 @@ else:
     A('kernelopts(printbytes=false):')
     A('interface(prettyprint=0):')
     A('with(Units[Simple]):')
-    A('WhateverYouNeed := table():')
-    A('')
-    A('# --- skeleton ---------------------------------------------------------')
-    A('NODEFunctions:-LibInitCommon(WhateverYouNeed, "' +
-      mstr(CALCULATIONTYPE) + '"):')
-    A('if not assigned(WhateverYouNeed["warnings"]) then')
-    A('    printf("ERR|LibInitCommon did not initialize WhateverYouNeed\\n"):')
+    A('if not type(NODEBridge, `module`) then')
+    A('    printf("ERR|NODEBridge not found - rebuild NODELibrary.Utils.maple\\n"):')
     A('    quit:')
     A('end if:')
-    A('NODETimberGUI:-InitSpecific_EC5_6():')
+    A('')
+    A('# --- headless session (NODEBridge, Utils library) ----------------------')
+    A('try')
+    A('    NODEBridge:-Session("' + mstr(CALCULATIONTYPE) + '"):')
+    A('catch:')
+    A('    printf("ERR|%s\\n", StringTools:-FormatMessage(lastexception[2..-1])):')
+    A('    quit:')
+    A('end try:')
     A('WhateverYouNeed["calculations"]["calculationtype_short"] := "' +
       mstr(CALCULATIONTYPE_SHORT) + '":')
-    A('WhateverYouNeed["calculations"]["suppress_gui"] := true:')
-    A('WhateverYouNeed["material"] := "timber":')
     A('')
     A('# --- project and position metadata ------------------------------------')
     A('WhateverYouNeed["projectdata"] := table([')
@@ -511,27 +511,13 @@ else:
       '"M_tQk", "M_td"}:')
     A('')
     A('# --- active material and section --------------------------------------')
-    A('matname := "' + mstr(material_name) + '":')
-    A('sectname := "' + mstr(section_name) + '":')
-    A('NODETimberEN1995:-GetMaterialdata(matname, WhateverYouNeed):')
-    A('NODETimberEN1995:-GetSectiondata(sectname, WhateverYouNeed):')
-    A('if not assigned(WhateverYouNeed["materialdata"]["name"]) then')
-    A('    WhateverYouNeed["materialdata"]["name"] := matname:')
-    A('end if:')
-    A('if not assigned(WhateverYouNeed["sectiondata"]["name"]) then')
-    A('    WhateverYouNeed["sectiondata"]["name"] := sectname:')
-    A('end if:')
-    A('if not assigned(WhateverYouNeed["sectiondata"]["sectiontype"]) then')
-    A('    WhateverYouNeed["sectiondata"]["sectiontype"] := "Rectangular":')
-    A('end if:')
-    A('WhateverYouNeed["materials"][matname] := '
-      'eval(WhateverYouNeed["materialdata"]):')
-    A('WhateverYouNeed["sections"][sectname] := '
-      'eval(WhateverYouNeed["sectiondata"]):')
-    A('WhateverYouNeed["calculations"]["activesettings"]["activematerial"] '
-      ':= matname:')
-    A('WhateverYouNeed["calculations"]["activesettings"]["activesection"] '
-      ':= sectname:')
+    A('try')
+    A('    NODEBridge:-SetMember("' + mstr(material_name) + '", "' +
+      mstr(section_name) + '"):')
+    A('catch:')
+    A('    printf("ERR|%s\\n", StringTools:-FormatMessage(lastexception[2..-1])):')
+    A('    quit:')
+    A('end try:')
     A('')
     A('# --- structure blocks --------------------------------------------------')
     A('structure := WhateverYouNeed["calculations"]["structure"]:')
@@ -583,20 +569,7 @@ else:
       ', "l_incl" = ' + lincl_652 + ', "x_652" = ' + x_652 + ']):')
     A('printf("DBG|block|code_652|' + src_652 + '\\n"):')
     A('')
-    A('try')
-    A('    NODETimberEN1995:-calculate_k_64():')
-    A('catch:')
-    A('        printf("ERR|calculate_k_64 failed: %a\\n", [lastexception]):')
-    A('end try:')
-    A('printf("DBG|k_64|k_m_alpha=%a,k_r=%a,k_l=%a\\n", '
-      'WhateverYouNeed["results"]["k_64"]["k_m_alpha"], '
-      'WhateverYouNeed["results"]["k_64"]["k_r"], '
-      'WhateverYouNeed["results"]["k_64"]["k_l"]):')
-    A('if not assigned(WhateverYouNeed["results"]["k_64"]["k_m_alpha"]) then')
-    A('    WhateverYouNeed["results"]["k_64"] := table(')
-    A('        ["k_m_alpha" = 1, "k_r" = 1, "k_l" = 1]):')
-    A('end if:')
-    A('')
+    # k_64 factors (6.4): computed by Main_EC5_6 itself (backlog #10)
     A('# --- loadcases --------------------------------------------------------')
 
     for cname, vals in cases:
@@ -625,86 +598,21 @@ else:
     names_str = ", ".join('"' + mstr(c) + '"' for c, _ in cases)
     A('loadcasenames := [' + names_str + ']:')
     A('')
-    A('# --- run all loadcases -------------------------------------------------')
-    A('# calculatingAllLoadcases flag: with the updated worksheet package')
-    A('# Main_EC5_6 owns the flag (set from the action argument on entry,')
-    A('# reset in a finally clause on every exit path).  The writes below')
-    A('# are belt-and-braces: they keep the flag correct during the loop')
-    A('# even if this cmaple runs against a library version without that')
-    A('# fix, and the finally guarantees the reset no matter how the loop')
-    A('# ends (normal completion, error outside the per-loadcase try, or')
-    A('# the MASTERALARM break).  Remove both writes once every deployed')
-    A('# library has the fix (step 4 of the flag cleanup).')
-    A('WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := true:')
-    A('overallmax := 0:')
-    A('maxlc := "":')
-    A('maxcode := "":')
-    A('maxdesc := "":')
-    A('failedcount := 0:')
+    A('# --- run all loadcases (NODEBridge: loop, REC lines, governing) ------')
+    A('failedcount := nops(loadcasenames):')
     A('try')
-    A('    for lcname in loadcasenames do')
-    A('        force := WhateverYouNeed["calculations"]["loadcases"][lcname]:')
-    A('        printf("DBG|lc|%s|alpha=%a,F_xd=%a,M_yd=%a,M_zd=%a,'
-      'V_yd=%a,V_zd=%a,M_td=%a\\n",')
-    A('               lcname, evalf(force["alpha"]), evalf(force["F_xd"]), '
-      'evalf(force["M_yd"]), evalf(force["M_zd"]),')
-    A('               evalf(force["V_yd"]), evalf(force["V_zd"]), '
-      'evalf(force["M_td"])):')
-    A('        WhateverYouNeed["calculations"]["activesettings"]'
-      '["activeloadcase"] := lcname:')
-    A('        try')
-    A('            NODETimberGUI:-Main_EC5_6("CalculateAllLoadcases"):')
-    A('            etatab := eval(WhateverYouNeed["results"]["eta"]):')
-    A('            codetab := eval(WhateverYouNeed["results"]["comments"]):')
-    A('            emax := evalf(etatab["max"]):')
-    A('            printf("REC|lc|%s|etamax|%a\\n", lcname, emax):')
-    A('            for k in [indices(etatab)] do')
-    A('                if op(k) <> "max" then')
-    A('                    printf("REC|eta|%s|%a|%a\\n", lcname, op(k), '
-      'evalf(etatab[op(k)])):')
-    A('                end if:')
-    A('            end do:')
-    A('            printf("REC|code|%s|%a|%a\\n", lcname, '
-      'codetab["usedcode"], codetab["usedcodeDescription"]):')
-    A('            if emax > overallmax then')
-    A('                overallmax := emax:')
-    A('                maxlc := lcname:')
-    A('                maxcode := codetab["usedcode"]:')
-    A('                maxdesc := codetab["usedcodeDescription"]:')
-    A('            end if:')
-    A('        catch:')
-    A('            printf("ERR|Main_EC5_6 failed for %s: %a\\n", lcname, '
-      '[lastexception]):')
-    A('            failedcount := failedcount + 1:')
-    A('        end try:')
-    A('        if NODEFunctions:-MASTERALARM(WhateverYouNeed["warnings"]) then')
-    A('            printf("ERR|fatal warning in loadcase %s\\n", lcname):')
-    A('            break:')
-    A('        end if:')
-    A('    end do:')
-    A('finally')
-    A('    WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false:')
+    A('    failedcount := NODEBridge:-RunLoadcases(loadcasenames):')
+    A('catch:')
+    A('    printf("ERR|%s\\n", StringTools:-FormatMessage(lastexception[2..-1])):')
     A('end try:')
     A('')
-    A('# --- governing loadcase active ----------------------------------------')
-    A('if maxlc <> "" then')
-    A('    WhateverYouNeed["calculations"]["activesettings"]'
-      '["activeloadcase"] := maxlc:')
-    A('end if:')
-    A('printf("REC|summary|etamax|%a\\n", overallmax):')
-    A('printf("REC|summary|governingloadcase|%s\\n", maxlc):')
-    A('printf("REC|summary|governingcode|%s\\n", maxcode):')
-    A('printf("REC|summary|governingdescription|%s\\n", maxdesc):')
-    A('printf("REC|summary|failed|%d\\n", failedcount):')
 
     if write_file:
         fwd_xml_path = xml_path.replace("\\", "/")
         A('# --- save to XML (write_file=True) ------------------------------------')
-        A('if maxlc <> "" then')
+        A('if failedcount < nops(loadcasenames) then')
         A('    try')
-        A('        NODEXML:-XMLFileInOut("export", WhateverYouNeed, "' +
-          mstr(fwd_xml_path) + '"):')
-        A('        printf("REC|saved|text|%s\\n", "' + mstr(fwd_xml_path) + '"):')
+        A('        NODEBridge:-ExportXML("' + mstr(fwd_xml_path) + '"):')
         A('    catch:')
         A('        printf("ERR|XML export failed: %a\\n", [lastexception]):')
         A('    end try:')
@@ -749,7 +657,7 @@ else:
                     (parts[3], float(parts[4])))
             except ValueError:
                 pass
-        elif s.startswith("REC|code|") and len(parts) >= 5:
+        elif s.startswith("REC|usedcode|") and len(parts) >= 5:
             lc_code[parts[2]] = (parts[3], parts[4])
         elif s.startswith("REC|summary|etamax|") and len(parts) == 4:
             try:
@@ -758,7 +666,7 @@ else:
                 pass
         elif s.startswith("REC|summary|governingloadcase|") and len(parts) == 4:
             gov_lc = parts[3]
-        elif s.startswith("REC|summary|governingcode|") and len(parts) == 4:
+        elif s.startswith("REC|summary|governingusedcode|") and len(parts) == 4:
             gov_code = parts[3]
         elif s.startswith("REC|saved|"):
             saved = True
