@@ -623,7 +623,7 @@ NODETimberGUI := module()
     Main_EC5_8 := proc(action::string)        
         description "Main calculation routine for EC5_8 calculations";
         local calculations, activesettings, structure, comments, chosenFastener, fastener, calculatedFastener, d, warnings,
-            fastenervalues, eta, usedcode, checkPassed, force, maxindex, usedcodeDescription, results;
+            fastenervalues, eta, usedcode, force, maxindex, usedcodeDescription, results;
 
         # declare local variables
         calculations := WhateverYouNeed["calculations"];	
@@ -786,7 +786,8 @@ NODETimberGUI := module()
             if calculations["calculatingAllLoadcases"] = false then
 
                 checkPredrilled();			# EC5_83
-                checkPassed := checkAnchorageLength(false, WhateverYouNeed);			# EC5_83, CheckSingleShearPlane - check if just one shearplane should be used, even if fastener openes for two
+                # anchorage length 8.3.1.2 (and the single-shearplane fallback) is checked in
+                # calculate_t; the old checkAnchorageLength was removed in bf7dfa9 (2024-09), backlog #9
 
                 if MASTERALARM(warnings) = true then
                     HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");

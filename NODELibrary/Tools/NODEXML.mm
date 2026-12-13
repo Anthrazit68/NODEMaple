@@ -122,7 +122,7 @@ NODEXML := module()
 		# StoredsettingsToComponents(WhateverYouNeed);		# setting default variables to components
 
 		if successful then
-			StoreSettings(WhateverYouNeed);
+			# StoreSettings(...) removed (backlog #9): defined nowhere, the call was a silent no-op
 			StoredsettingsToComponents(WhateverYouNeed);
 			
 			for i in WhateverYouNeed["componentvariables"]["var_ComboBox"] do
