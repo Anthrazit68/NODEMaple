@@ -152,8 +152,8 @@ baseline be produced in cmaple (probe: `docs/EC5-8 Headless Staged Probe.txt`).
 | # | Item | Action | Blocks | Status |
 |---|---|---|---|---|
 | 1 | `calculate_a` | Split compute/render; headless/bridge calls compute | **C1 / EC5_62net** | Done 2026-12-12 (`032a363`) |
-| 2 | `WriteValueToComponent` | Move to NODEPresentation w/ environment guard; keep signature — all callers inherit safety at once | **C1 / calculate_F_axR** | Done 2026-12-12 (`mig/2-WriteValueToComponent`); baselines pending |
-| 3 | `fastenervalues` init + catalogue lookup | New CORE `LookupFastenervalues` / `InitFastenervalues` (split out of the GUI reader `ReadComponentsSpecific_fastener`); `Main_EC5_8` calls `InitFastenervalues`; storage order fixed in `calculate_t` and `calculate_F_axR`. Original item ("trace `calculate_F_axR` hazard"): root cause was the missing `fastenervalues` table headless, not GUI writes | **C1 / EC5_812** | In progress (`mig/3-fastenervalues`) |
+| 2 | `WriteValueToComponent` | Move to NODEPresentation w/ environment guard; keep signature — all callers inherit safety at once | **C1 / calculate_F_axR** | Done 2026-12-13 (merged `42f938b`) |
+| 3 | `fastenervalues` init + catalogue lookup | New CORE `LookupFastenervalues` / `InitFastenervalues` (split out of the GUI reader `ReadComponentsSpecific_fastener`); `Main_EC5_8` calls `InitFastenervalues`; storage order fixed in `calculate_t` and `calculate_F_axR`. Original item ("trace `calculate_F_axR` hazard"): root cause was the missing `fastenervalues` table headless, not GUI writes | **C1 / EC5_812** | Done 2026-12-13 (merged `b8e3a70`) |
 | 4 | `EC5_62net` combo read | `ComponentExists` guard + `"f t,0,d"` headless default | C1 | Open |
 | 5 | GUI writes inside eta checks (`EC5_812` result loop, `HighlightResults` x6 in `Main_EC5_8`, similar in other checks) | Move to NODEPresentation / guard with `GuiActive()`; check returns eta first, renders after | **C1 / EC5_812** | Open |
 | 6 | Headless geometry: `GetPointlist` + connection geometry built outside `PlotResults` | Promote headless table-reader to `ReadPattern(structure)` (CORE); build `graphicsElements` (fastener points, boundary lines) in CORE, so `calculate_a_compute` runs headless before `calculate_n_ef`. Without it, `n_ef` silently uses no a1 distances (probe: EC5_812 = 1.278 instead of 1.8115) | **C1 / EC5_812 + EC5_62net** | Open |
@@ -162,8 +162,15 @@ baseline be produced in cmaple (probe: `docs/EC5-8 Headless Staged Probe.txt`).
 | 9 | `checkAnchorageLength` | Verify export home + qualify call in Main | hygiene | Open |
 | 10 | EC5-6 equivalents | Audit Main_EC5_6 chain for same diseases (it works, but likely only by guards) | ULS robustness | Open |
 | 11 | `NODEBridge` consolidation | Merge fastener + future beam bridge into one Grasshopper-facing module | structure | Open |
+| 12 | Eurocode generation | All procedures are written for the 1st generation Eurocodes. Add a generation setting (1st / 2nd) to the sheets, the calculation data (`WhateverYouNeed`) and the XML files; files without it are read as 1st generation, so existing files stay valid. First step: inventory which procedures and data are generation-specific. CORE procedures receive the setting and refuse unsupported combinations with an `Alert` instead of calculating silently with 1st generation rules | 2nd generation Eurocodes | Open |
+| 13 | National annex | Procedures and data are implemented for the Norwegian annex (NA), mixed with general EN content. Add a national annex setting, as for item 12 (sheets, calculation data, XML; files without it are read as Norwegian). First step: classify procedures and data into EN-general and annex-specific (nationally determined parameters, NA-only clauses such as the `8.1.4 NA DE` option), then collect the annex-specific values in one table per annex. Unsupported annexes are refused with an `Alert` | other national annexes | Open |
+| 14 | README download section | `README.md` (Download) still calls Codeberg the original and GitHub the mirror. Update to the setup in §5.1: GitHub = development (all branches), Codeberg = releases (`main` and tags); no mirror between them | user information | Open |
 
-**Out of scope (explicitly):** XML format changes; new calculation features;
+Items 12 and 13 share one mechanism (a "code context": generation + national annex) and should be
+designed together, after the headless blockers (3, 5, 6) are done.
+
+**Out of scope (explicitly):** XML format changes (except the code-context settings of items 12
+and 13); new calculation features;
 the GH-parameter fastener mode (runs AFTER the backlog, on clean layers —
 it is the first customer of this architecture).
 
@@ -298,6 +305,7 @@ Releases are **capability- or milestone-based, not calendar-based**:
 | 2026-12-12 | §5.2.7 | Peer review replaced by recorded baselines + AI-assisted review | Single maintainer of calculation code; no second reviewer available |
 | 2026-12-13 | §4 | Items 3, 5, 6 rewritten; order 3 → 5 → 6 → 4 | Headless C1 probe: missing `fastenervalues` table, GUI writes in EC5_812, a-distances only computed during plotting (silent wrong n_ef) |
 | 2026-12-13 | §5.1 | GitHub = daily work (`origin`), Codeberg = releases only (`codeberg`); mirror removed | Codeberg refused LFS uploads ("quota exceeded"; 1.8 GB of workbook history); the two-URL push sent LFS files to one server only |
+| 2026-12-13 | §4 | Items 12 (Eurocode generation), 13 (national annex) and 14 (README servers) added; XML out-of-scope rule narrowed for them | Upcoming 2nd generation Eurocodes; procedures and data currently assume the Norwegian annex |
 
 ---
 
