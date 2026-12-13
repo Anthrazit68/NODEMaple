@@ -161,13 +161,26 @@ end proc:
 # fastenervalues was silently lost headless (EC5-8 probe, 2026-12-13).
 InitFastenervalues := proc(WhateverYouNeed::table)
 	description "Create and fill fastenervalues if missing (CORE, headless-safe)";
-	local fastenervalues;
+	local fastenervalues, fastener, k;
+	fastener := WhateverYouNeed["calculations"]["structure"]["fastener"];
+	if not type(fastener, table) then
+		Alert("InitFastenervalues: no fastener definition (structure[\"fastener\"])", WhateverYouNeed["warnings"], 5);
+		return NULL
+	end if;
+	for k in ["fastenerProducer", "fastenerProduct", "fastener_d", "fastener_ls"] do
+		if not assigned(fastener[k]) then
+			Alert(cat("InitFastenervalues: fastener definition lacks ", k), WhateverYouNeed["warnings"], 5);
+			return NULL
+		end if
+	end do;
 	if not assigned(WhateverYouNeed["calculatedvalues"]["fastenervalues"]) then
 		WhateverYouNeed["calculatedvalues"]["fastenervalues"] := table()
 	end if;
 	fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
-	if not assigned(fastenervalues["detailinformation"]) then
-		LookupFastenervalues(WhateverYouNeed["calculations"]["structure"]["fastener"], fastenervalues)
+	# with a GUI, ReadComponentsSpecific_fastener has just looked them up; without one,
+	# always refresh, as the fastener may have changed since the last run (bridge sessions)
+	if not NODEPresentation:-GuiActive() or not assigned(fastenervalues["detailinformation"]) then
+		LookupFastenervalues(fastener, fastenervalues)
 	end if;
 	return NULL
 end proc:
