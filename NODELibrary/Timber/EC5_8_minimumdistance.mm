@@ -769,7 +769,7 @@ end proc:
 
 PrintMinimumdistance := proc(part)
 	description "Write minimumdistance to document";
-	local j, variables, warnings, var, varmin, varmin_max, distance;
+	local j, variables, warnings, var, varmin, varmin_max, distance, colour;
 
 	warnings := WhateverYouNeed["warnings"];
 	distance := WhateverYouNeed["calculatedvalues"]["distance"];
@@ -803,21 +803,25 @@ PrintMinimumdistance := proc(part)
 			end if;
 				
 			if part <> "steel" and round(distance[var]) >= round(distance[varmin_max]) then
-				SetProperty(cat("TextArea_", var), 'fillcolor', "green");
+				colour := "green";
 
 			elif part <> "steel" and round(distance[var]) <= round(distance[varmin_max]) and round(distance[var]) >= round(distance[varmin]) then
-				SetProperty(cat("TextArea_", var), 'fillcolor', "DarkOrange");
+				colour := "DarkOrange";
 
 			elif part = "steel" and round(distance[var]) >= round(distance[varmin]) then
-				SetProperty(cat("TextArea_", var), 'fillcolor', "green");
+				colour := "green";
 			
 			elif round(distance[var]) < round(distance[varmin]) then
-				SetProperty(cat("TextArea_", var), 'fillcolor', "red");
-				Alert(cat(var, ": distance below required minimumdistance"), warnings, 2);
+				colour := "red";
+				Alert(cat(var, ": distance below required minimumdistance"), warnings, 2);		# CORE: recorded also headless
 
 			else
-				SetProperty(cat("TextArea_", var), 'fillcolor', "black");
+				colour := "black";
 		
+			end if;
+
+			if NODEPresentation:-GuiActive() then
+				SetProperty(cat("TextArea_", var), 'fillcolor', colour);
 			end if;
 		end if;
 	end do
