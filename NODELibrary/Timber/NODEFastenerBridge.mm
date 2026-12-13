@@ -200,9 +200,8 @@ NODEFastenerBridge := module()
 		AssignPlainPatterns(patterns);
 		SetNeutralGraphicsAttributes(struct);
 
-		# 6.2 net-section settings: set the sheet's REAL combo components
-		# (EC5_62net reads them via GetProperty - a global with a look-alike
-		# name would be silently ignored).
+		# 6.2 net-section settings: stored with the connection (read by
+		# EC5_62net) and mirrored into the sheet's combo boxes if they exist.
 		SetNetSectionCombos(netsection);
 
 		# Drive the sheet's registered readProc: reads the component values
@@ -431,11 +430,9 @@ NODEFastenerBridge := module()
 	end proc:
 
 	# --------------------------------------------------------------------------
-	# 6.2 net-section settings: set the SHEET'S REAL ComboBox components,
-	# because EC5_62net reads them via GetProperty(cat("ComboBox_Anet_...",
-	# part), value). If a component does not exist (fully headless mode),
-	# record the intent in WhateverYouNeed["settings"] and warn - the
-	# current EC5_62net cannot read the setting without its GUI component.
+	# 6.2 net-section settings: stored in structure["connection"]["Anet_pargrain1/2"],
+	# which EC5_62net reads (backlog #4); the sheet's ComboBox is also set when
+	# it exists, so a sheet-driven re-read keeps the same value.
 	# --------------------------------------------------------------------------
 	SetNetSectionCombos := proc(netsection::table)
 		global WhateverYouNeed;
@@ -444,12 +441,10 @@ NODEFastenerBridge := module()
 			v := netsection[cat("check_part", part)];
 			sheetval := CheckValueToSheetString(v);   # "ft,0,d" -> "f t,0,d"
 			cname := cat("ComboBox_Anet_pargrain", part);
+			# stored with the connection, read by EC5_62net (backlog #4)
+			WhateverYouNeed["calculations"]["structure"]["connection"][cat("Anet_pargrain", part)] := sheetval;
 			if ComponentExists(cname) then
 				SetProperty(cname, value, sheetval);
-			else
-				WARNING("component %1 not found; net-section check value %2 recorded in settings only",
-				        cname, sheetval);
-				WhateverYouNeed["settings"][cname] := sheetval;
 			end if;
 		end do;
 	end proc:

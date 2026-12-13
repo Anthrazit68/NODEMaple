@@ -1027,10 +1027,15 @@ EC5_62net := proc()
 
 		if structure["connection"][cat("connection", part)] = "Timber" then
 
-			if ComponentExists(cat("ComboBox_Anet_pargrain", part)) then
-				checkvalue := GetProperty(cat("ComboBox_Anet_pargrain", part), value)
-			else
-				checkvalue := "f t,0,d"    # headless default = sheet's first combo item
+			# tension or compression check: stored with the connection (sheet, XML, bridge - backlog #4)
+			checkvalue := structure["connection"][cat("Anet_pargrain", part)];
+			if not member(checkvalue, {"f t,0,d", "f c,0,d"}) then
+				if ComponentExists(cat("ComboBox_Anet_pargrain", part)) then
+					checkvalue := GetProperty(cat("ComboBox_Anet_pargrain", part), value)
+				else
+					checkvalue := "f t,0,d";    # default = sheet's first combo item; say so
+					Alert(cat("6.2net member ", part, ": tension or compression not defined, tension (f t,0,d) assumed"), WhateverYouNeed["warnings"], -2)
+				end if;
 			end if;
 
 			if checkvalue = "f t,0,d" then

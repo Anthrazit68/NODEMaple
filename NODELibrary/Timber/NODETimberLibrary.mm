@@ -378,6 +378,15 @@ SetComboConnectionAfterXMLImport := proc(WhateverYouNeed::table)
 		WriteValueToComponent(i, WhateverYouNeed["calculations"]["structure"]["connection"][i], {"nocheck"});	
 	end do;
 
+	# 6.2net choice (backlog #4); files saved before 2026-12 do not have it
+	if assigned(WhateverYouNeed["componentvariables"]["var_connection_netsection"]) then
+		for i in WhateverYouNeed["componentvariables"]["var_connection_netsection"] do
+			if member(WhateverYouNeed["calculations"]["structure"]["connection"][i], {"f t,0,d", "f c,0,d"}) then
+				WriteValueToComponent(i, WhateverYouNeed["calculations"]["structure"]["connection"][i], {"nocheck"});
+			end if;
+		end do;
+	end if;
+
 	for i in WhateverYouNeed["componentvariables"]["var_connection_angle"] do
 		WriteValueToComponent(i, WhateverYouNeed["calculations"]["structure"]["connection"][i], {"nocheck"});	
 	end do;
