@@ -200,9 +200,8 @@ NODEFastenerBridge := module()
 		AssignPlainPatterns(patterns);
 		SetNeutralGraphicsAttributes(struct);
 
-		# 6.2 net-section settings: set the sheet's REAL combo components
-		# (EC5_62net reads them via GetProperty - a global with a look-alike
-		# name would be silently ignored).
+		# 6.2 net-section settings: stored with the connection (read by
+		# EC5_62net) and mirrored into the sheet's combo boxes if they exist.
 		SetNetSectionCombos(netsection);
 
 		# Drive the sheet's registered readProc: reads the component values
