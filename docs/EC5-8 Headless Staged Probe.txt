@@ -1,5 +1,6 @@
 # ============================================================================
-# EC5-8 headless staged probe v3 - run in a FRESH cmaple console
+# EC5-8 headless staged probe v4 - run in a FRESH cmaple console
+# v4 (2026-12-13): InitFastenervalues stage added, mirroring Main_EC5_8 (backlog #3).
 # ============================================================================
 # v3 changes vs v2:
 #   1. checkAnchorageLength called UNQUALIFIED, as Main_EC5_8 itself
@@ -122,6 +123,7 @@ printf("PROBE|connection|%a\n", eval(WhateverYouNeed["calculations"]["structure"
 printf("PROBE|fastener|%a\n", eval(WhateverYouNeed["calculations"]["structure"]["fastener"])):
 
 # --- the staged pre-check chain, in Main_EC5_8 order ------------------
+RunStage("InitFastenervalues", () -> NODETimberEN1995:-InitFastenervalues(WhateverYouNeed)):   # backlog #3, as Main_EC5_8
 RunStage("checkServiceclass", () -> NODETimberEN1995:-checkServiceclass(WhateverYouNeed)):
 RunStage("calculateShearplanes", () -> NODETimberEN1995:-calculateShearplanes()):
 RunStage("validateConnection", () -> NODETimberEN1995:-validateConnection(WhateverYouNeed)):
@@ -169,6 +171,7 @@ RunEta("BoltandSteelCapacity", () -> NODETimberEN1995:-BoltandSteelCapacity()):
 # --- combined sequence, replicating Main_EC5_8's exact order ----------
 # If individual stages pass but this fails, the culprit is state/order.
 RunStage("COMBINED-fullchain", proc()
+    NODETimberEN1995:-InitFastenervalues(WhateverYouNeed);
     NODETimberEN1995:-checkServiceclass(WhateverYouNeed);
     NODETimberEN1995:-calculateShearplanes();
     NODETimberEN1995:-validateConnection(WhateverYouNeed);
