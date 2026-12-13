@@ -864,6 +864,8 @@ NODEFastenerPattern := module()
 				
 		WhateverYouNeed["results"]["FastenerGroup"] := FastenerGroup;	
 			
+		WhateverYouNeed["results"]["FastenerGroup"] := FastenerGroup;		# store before render (contract §2.3, backlog #7)
+
 		# write out calculated values
 		if WhateverYouNeed["calculations"]["suppress_gui"] = false then
 
@@ -888,7 +890,6 @@ NODEFastenerPattern := module()
 
 		# SetComponentsCriticalLoadcase("deactivate", WhateverYouNeed); # 
 
-		WhateverYouNeed["results"]["FastenerGroup"] := FastenerGroup;
 	end proc:
 
 
