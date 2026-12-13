@@ -347,6 +347,12 @@ NODEBridge := module()
 				try
 					Call(reg["main"], reg["action"]);
 					etatab := eval(WhateverYouNeed["results"]["eta"]);
+					if not type(etatab, table) or not assigned(etatab["max"]) then
+						# the calculation stopped itself: report its warnings
+						error "no result - %1", `if`(nops([entries(WhateverYouNeed["warnings"], 'nolist')]) > 0,
+							StringTools:-Join(map(convert, [entries(WhateverYouNeed["warnings"], 'nolist')], string), "; "),
+							"no warning recorded");
+					end if;
 					emax := evalf(etatab["max"]);
 					printf("REC|lc|%s|etamax|%a\n", lcname, emax);
 					for k in [indices(etatab, 'nolist')] do
@@ -369,7 +375,7 @@ NODEBridge := module()
 						overallmax := emax; maxlc := lcname; maxcode := code; maxuc := uc; maxud := ud;
 					end if;
 				catch:
-					printf("ERR|calculation failed for %s: %a\n", lcname, [lastexception]);
+					printf("ERR|calculation failed for %s: %s\n", lcname, StringTools:-FormatMessage(lastexception[2..-1]));
 					printf("DBG|etadump|%a\n", eval(WhateverYouNeed["results"]["eta"]));
 					failed := failed + 1;
 				end try;

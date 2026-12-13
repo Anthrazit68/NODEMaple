@@ -40,6 +40,4 @@ savelib('NODETimberEN1995', target):
 $include "Timber/NODETimberGUI.mm"
 savelib('NODETimberGUI', target):
 
-$include "Timber/NODEFastenerBridge.mm"
-savelib('NODEFastenerBridge', target):
 
