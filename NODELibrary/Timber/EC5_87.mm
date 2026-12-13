@@ -35,11 +35,11 @@ GetCalculatedFastener := proc()
         
     elif chosenFastener = "Screw" then		# that should be impossible
         calculatedFastener := "Screw";
-        warnings := Alert("calculated fastener: Screw - should be impossible", warnings, 5);
+        Alert("calculated fastener: Screw - should be impossible", warnings, 5);
         
     else								# that should be impossible either
         calculatedFastener := "Unknown";
-        warnings := Alert("unknown calculated fastener", warnings, 5);
+        Alert("unknown calculated fastener", warnings, 5);
         
     end if;
 

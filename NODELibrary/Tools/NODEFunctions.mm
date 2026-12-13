@@ -28,18 +28,21 @@ NODEFunctions := module()
 
 	# warnings and error messages 	
 	Alert := proc(msg::string, warnings::table, level::integer)
-		description "Error and alert message handling";
-		uses Maplets[Examples];
-		local opts, dummy, j, warnings_;
-		
-		# alert level		
-		# 0...print TextArea component
-		# 1...INFORMATION: minor issue, display popup
-		# 2...WARNING: display popup warning, write to textarea
-		# 3...WARNING: calculation issue (eta > 1), write to textarea
-		# 4...ERROR: error message, write to textarea, 
-		# 5...CRITICAL ERROR:, write warning to text
-		#-2...WARNING: no display popup
+		description "Record a warning or error in the warnings table (CORE); display is NODEPresentation:-RenderAlert";
+		local opts, text, isnew;
+
+		# alert level
+		# 0...only refresh the warnings display, nothing recorded
+		# 1...Information: popup only, not recorded
+		# 2...Warning: popup, recorded
+		# 3...WARNING: calculation issue (eta > 1), popup, recorded
+		# 4...ERROR: error message, popup, recorded
+		# 5...CRITICAL ERROR: popup, recorded
+		#-2, -3...Warning / WARNING: recorded, no popup
+		#
+		# Backlog #8: this procedure only records. Popups and the
+		# TextArea_warnings display live in NODEPresentation and do nothing
+		# without a GUI (cmaple, Grasshopper bridge, suppress_gui).
 
 		if level = 1 then
 			opts := "Information"
@@ -51,60 +54,20 @@ NODEFunctions := module()
 			opts := "ERROR"
 		elif level = 5 then
 			opts := "CRITICAL ERROR"
+		else
+			opts := ""
 		end if;
 
-		# HEADLESS MODE: never render a dialog. Maplets popups DO render
-		# from cmaple on this setup (A_622 incident, 2026-11-25) - every
-		# popup is a live hang risk for pipe-connected runs. Level 1 is
-		# popup-only (no recording), so nothing is lost by returning
-		# early; levels > 1 and < 0 fall through to the recording block
-		# below so MASTERALARM/warnings propagation stays intact.
-		if NODEFunctions:-IsHeadless() and level > 0 then
-			return
+		text := cat(opts, ": ", msg);
+		isnew := evalb(level <> 0 and not member(text, convert(warnings, set)));
+
+		# record first (contract section 2.3), then display
+		if isnew and (level > 1 or level < 0) then
+			warnings[numelems(warnings) + 1] := text;
 		end if;
 
-		warnings_ := convert(WhateverYouNeed["warnings"], set);
-
-		if level > 0 and member(cat(opts,": ", msg), warnings_) = false then
-			try
-				Maplets[Examples]:-Alert(msg, 'title'=opts);   # Alert pop up
-			catch:
-				NULL;   # headless cmaple: no GUI, pop up not possible
-			end try;
-		end if;
-		
-		if level > 1 or level < 0 then
-			# only if warning is new, take it into account		
-			if member(cat(opts,": ", msg), warnings_) = false then
-				warnings[numelems(warnings) + 1] := cat(opts,": ", msg);
-			end if;
-		end if;
-
-		if level <> 1 and ComponentExists("TextArea_warnings") then
-			# print to Textarea component
-			dummy := "";
-			for j in indices(warnings, 'nolist') do
-				if dummy = "" then
-					dummy := warnings[j]
-				else
-					dummy := cat(dummy, ", ", warnings[j])
-				end if;
-			end do;
-
-			if SearchText("CRITICAL ERROR", dummy) > 0 then
-				SetProperty("TextArea_warnings", 'fontcolor', "Red");
-			elif SearchText("ERROR", dummy) > 0 then
-				SetProperty("TextArea_warnings", 'fontcolor', "OrangeRed");
-			elif SearchText("WARNING", dummy) > 0 then
-				SetProperty("TextArea_warnings", 'fontcolor', "Purple");
-			elif SearchText("Warning", dummy) > 0 then
-				SetProperty("TextArea_warnings", 'fontcolor', "Violet");
-			else
-				SetProperty("TextArea_warnings", 'fontcolor', "Black");
-			end if;
-
-			SetProperty("TextArea_warnings", 'value', dummy);
-		end if;
+		NODEPresentation:-RenderAlert(msg, opts, level, isnew, warnings);
+		return NULL
 	end proc:
 
 
@@ -1193,22 +1156,9 @@ NODEFunctions := module()
 
 	end proc:
 
-	PrintAlert := proc(warnings::table)	
-		local dummy, j;
-
-		dummy := "";
-
-		if ComponentExists("TextArea_warnings") then
-			for j in indices(warnings, 'nolist') do
-				if dummy = "" then
-					dummy := warnings[j]
-				else
-					dummy := cat(dummy, ", ", warnings[j])
-				end if;
-			end do;
-		
-			SetProperty("TextArea_warnings", 'value', dummy);		
-		end if;
+	PrintAlert := proc(warnings::table)
+		description "Forwarder: warnings display moved to NODEPresentation (backlog #8)";
+		NODEPresentation:-RenderWarnings(warnings)
 	end proc:
 
 	# check ?
