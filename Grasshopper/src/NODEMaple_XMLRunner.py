@@ -62,14 +62,11 @@
 #      EXCLUDES the "name" field: loadcase names may legitimately look
 #      numeric (NTNU examples use "13", "14", "6", "8") - learned on
 #      the first EC5-8 run.
-#   4. k_64 factors (tapered/curved, 6.4): Main_EC5_6 does NOT call
-#      calculate_k_64 - interactively the restore chain does it, so
-#      headless runs must call it explicitly (proven pattern from
-#      TimberDesignCheck), with a 1/1/1 defaults fallback. Without it,
-#      eta["616"] stays a symbolic max() over unassigned results["k_64"]
-#      indices and the governing-selection max dies with "unable to
-#      decide a single unambiguous min or max value" (observed on the
-#      Limtreboka Moment loadcase).
+#   4. k_64 factors (tapered/curved, 6.4): computed by Main_EC5_6 for
+#      every loadcase since backlog #10. Before, only the GUI reader
+#      computed them and headless runs had to call calculate_k_64
+#      explicitly (without it the Limtreboka Moment loadcase died with
+#      "unable to decide a single unambiguous min or max value").
 #
 # Calculation-type differences are confined to the REGISTRY below:
 #   init proc, post-import hook, main dispatch call, eta results table.
@@ -474,30 +471,9 @@ else:
         A(line)
 
     A('')
-    A('# --- k_64 factors (tapered/curved, 6.4) - ULS only ------------------')
-    A('# Main_EC5_6 does NOT call calculate_k_64; interactively the')
-    A('# restore chain does. Headless: call it explicitly (pattern proven')
-    A('# in TimberDesignCheck), then fall back to 1/1/1 if the proc did')
-    A('# not populate the table. Without this, eta["616"] stays a')
-    A('# symbolic max() over unassigned results["k_64"] indices and the')
-    A('# governing max fails ("unable to decide...", Limtreboka Moment).')
-    if calctype == "NS-EN 1995-1-1, Section 6: Ultimate limit state design principles":
-        A('try')
-        A('    NODETimberEN1995:-calculate_k_64():')
-        A('catch:')
-        A('    printf("ERR|calculate_k_64 failed: %a\\n", [lastexception]):')
-        A('end try:')
-        A('if not assigned(WhateverYouNeed["results"]["k_64"]["k_m_alpha"]) then')
-        A('    WhateverYouNeed["results"]["k_64"] := table('
-          '["k_m_alpha" = 1, "k_r" = 1, "k_l" = 1]):')
-        A('end if:')
-        A('printf("DBG|k_64|k_m_alpha=%a,k_r=%a,k_l=%a\\n", '
-          'WhateverYouNeed["results"]["k_64"]["k_m_alpha"], '
-          'WhateverYouNeed["results"]["k_64"]["k_r"], '
-          'WhateverYouNeed["results"]["k_64"]["k_l"]):')
-    else:
-        A('# (not applicable to this calculation type - skipped)')
-    A('')
+    # k_64 factors (6.4): computed by Main_EC5_6 itself for every loadcase
+    # since backlog #10 - the former explicit calculate_k_64 call and its
+    # 1/1/1 fallback are no longer needed.
     A('# --- loadcases from the file (sorted: table indices unordered) -----')
     A('loadcasenames := sort([indices('
       'WhateverYouNeed["calculations"]["loadcases"], \'nolist\')]):')
