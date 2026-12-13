@@ -30,7 +30,7 @@ NODEPresentation := module()
 	# which would clash with ours. Its helpers are called fully qualified instead.
 	uses DocumentTools, Units[Simple];
 
-	export GuiActive, WriteValueToComponent;
+	export GuiActive, WriteValueToComponent, RenderAlert, RenderWarnings;
 
 
 	GuiActive := proc()::boolean;
@@ -166,6 +166,56 @@ NODEPresentation := module()
 		end if;
 
 		return upd_check_calculations
+	end proc:
+
+
+	RenderAlert := proc(msg::string, opts::string, level::integer, isnew::boolean, warnings::table)
+		description "Display an alert recorded by NODEFunctions:-Alert: popup and warnings TextArea (backlog #8)";
+		# Popups only with an active GUI: Maplets dialogs DO render from cmaple
+		# (A_622 incident, 2026-11-25), a hang risk for pipe-connected runs.
+		if level > 0 and isnew and GuiActive() then
+			try
+				Maplets[Examples]:-Alert(msg, 'title' = opts);
+			catch:
+				NULL;
+			end try;
+		end if;
+		if level <> 1 then
+			RenderWarnings(warnings)
+		end if;
+		return NULL
+	end proc:
+
+
+	RenderWarnings := proc(warnings::table)
+		description "Write the warnings table to TextArea_warnings, coloured by the most severe entry";
+		local dummy, j;
+		if not IsWorksheetInterface() or not NODEFunctions:-ComponentExists("TextArea_warnings") then
+			return NULL
+		end if;
+		dummy := "";
+		for j in sort([indices(warnings, 'nolist')]) do		# in the order recorded
+			if dummy = "" then
+				dummy := warnings[j]
+			else
+				dummy := cat(dummy, ", ", warnings[j])
+			end if;
+		end do;
+
+		if SearchText("CRITICAL ERROR", dummy) > 0 then
+			SetProperty("TextArea_warnings", 'fontcolor', "Red");
+		elif SearchText("ERROR", dummy) > 0 then
+			SetProperty("TextArea_warnings", 'fontcolor', "OrangeRed");
+		elif SearchText("WARNING", dummy) > 0 then
+			SetProperty("TextArea_warnings", 'fontcolor', "Purple");
+		elif SearchText("Warning", dummy) > 0 then
+			SetProperty("TextArea_warnings", 'fontcolor', "Violet");
+		else
+			SetProperty("TextArea_warnings", 'fontcolor', "Black");
+		end if;
+
+		SetProperty("TextArea_warnings", 'value', dummy);
+		return NULL
 	end proc:
 
 end module:
