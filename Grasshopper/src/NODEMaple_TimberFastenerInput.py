@@ -22,19 +22,22 @@
 # Inputs:
 #   FastenerType              : "Bolt" | "Dowel" | "Nail" | "Screw"
 #   CalculateAsNail           : calculate the fastener as a nail (bool)
-#   Shape                     : nail shape (nails only)
-#   Surface                   : nail surface (nails only)
-#   BoltGrade                 : bolt grade (bolts only)
+#   Shape                     : nail shape (nails only); optional
+#   Surface                   : nail surface (nails only); optional
+#   BoltGrade                 : bolt grade (bolts only); optional
 #   Producer                  : fastener producer, as in the catalogue
-#   Product                   : fastener product, as in the catalogue
+#   Product                   : fastener product, as in the catalogue; the
+#                               "producer@product" text of the fastener value
+#                               lists is accepted too
 #   Diameter                  : fastener diameter d [mm]
 #   Length                    : total length of the fastener ls [mm]
-#   HeadDiameter              : head diameter of the fastener dh [mm]
+#   HeadDiameter              : head diameter of the fastener dh [mm]; not used
+#                               for dowels (ignored, optional), required otherwise
 #   Predrilled                : predrilled holes (bool)
 #   IgnorePredrillRequirement : ignore the predrilling requirement (bool)
 #   Staggered1                : fasteners staggered in member 1 (bool)
 #   Staggered2                : fasteners staggered in member 2 (bool)
-#   AlphaScrew                : angle between screw axis and grain [deg]
+#   AlphaScrew                : angle between screw axis and grain [deg]; optional, default 90
 # Output:
 #   fastener                  : fastener (JSON text)
 # ----------------------------------------------------------------------------
@@ -51,23 +54,45 @@ def TimberFastenerInput(FastenerType, CalculateAsNail, Shape, Surface,
                              Staggered1, Staggered2, AlphaScrew):
     if FastenerType not in ("Bolt", "Dowel", "Nail", "Screw"):
         _fail("FastenerType must be Bolt/Dowel/Nail/Screw, got %r" % FastenerType)
+
+    def _text(v):                              # unconnected -> None, not "None"
+        s = "" if v is None else str(v).strip()
+        return s or None
+
+    producer, product = _text(Producer), _text(Product)
+    if product and "@" in product:             # "producer@product" from the value lists
+        p_prod, product = product.split("@", 1)
+        if producer and producer != p_prod:
+            _fail("Product %r belongs to producer %r, not %r" % (Product, p_prod, producer))
+        producer = producer or p_prod
+    if not producer or not product:
+        _fail("Producer and Product are required")
+    for name, v in (("Diameter", Diameter), ("Length", Length)):
+        if v is None:
+            _fail("%s is required" % name)
+    if FastenerType == "Dowel":
+        dh = None                              # a dowel has no head
+    elif HeadDiameter is None:
+        _fail("HeadDiameter is required for a %s" % FastenerType.lower())
+    else:
+        dh = float(HeadDiameter)
     return {
         "_type": "fastener",
         "type": FastenerType,
         "calculate_as_nail": bool(CalculateAsNail),
-        "shape": str(Shape),
-        "surface": str(Surface),
-        "bolt_grade": str(BoltGrade),
-        "producer": str(Producer),
-        "product": str(Product),
+        "shape": _text(Shape),
+        "surface": _text(Surface),
+        "bolt_grade": _text(BoltGrade),
+        "producer": producer,
+        "product": product,
         "d": float(Diameter),                      # mm
         "ls": float(Length),                       # mm, total length
-        "dh": float(HeadDiameter),                 # mm, head diameter
+        "dh": dh,                                  # mm, head diameter; None for dowels
         "predrilled": bool(Predrilled),
         "ignore_predrill_req": bool(IgnorePredrillRequirement),
         "staggered1": bool(Staggered1),
         "staggered2": bool(Staggered2),
-        "alpha_screw": float(AlphaScrew),          # deg
+        "alpha_screw": float(90.0 if AlphaScrew is None else AlphaScrew),  # deg
     }
 
 

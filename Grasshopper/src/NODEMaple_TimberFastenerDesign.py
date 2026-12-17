@@ -197,7 +197,8 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
          # float diameters, and 12 and 12.0 are different Maple table keys
          "fastener_d": "%r*Units:-Unit(mm)" % float(fastener["d"]),
          "fastener_ls": _unit(fastener["ls"], "mm"),
-         "fastener_dh": _unit(fastener["dh"], "mm"),
+         # no head diameter (dowel): written as undefined, as the sheet does
+         "fastener_dh": _unit(fastener["dh"], "mm") if fastener.get("dh") is not None else "false",
          "predrilled": "true" if fastener["predrilled"] else "false",
          "ignoreReqPredrilled": "true" if fastener["ignore_predrill_req"] else "false",
          "staggered1": "true" if fastener["staggered1"] else "false",
