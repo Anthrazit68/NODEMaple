@@ -20,6 +20,14 @@
     .\build.ps1 -Lib Structure       # build only NODELibrary.Structure.maple
 .EXAMPLE
     .\build.ps1 -OutDir C:\temp\nb   # build into copies in another folder
+.EXAMPLE
+    .\build.ps1 -MapleVersion 2026  # build with Maple 2026
+
+    Maple version (backlog #17): -Cmaple, else -MapleVersion, else
+    "maple_version" in the NODEMaple settings file
+    %APPDATA%\NODEMaple\settings.json, else the newest installed Maple.
+    The MAPLE environment variable is not used; cmaple runs with a MAPLE
+    that matches its own installation.
 #>
 param(
     [ValidateSet('Utils', 'Structure', 'Timber', 'Steel', 'Concrete')]
@@ -28,8 +36,11 @@ param(
     # Folder holding the NODELibrary.*.maple workbooks to build into. Default: this folder.
     [string]$OutDir = $PSScriptRoot,
 
-    # Path to cmaple.exe. Default: newest Maple under Program Files.
-    [string]$Cmaple = ''
+    # Path to cmaple.exe. Default: see -MapleVersion.
+    [string]$Cmaple = '',
+
+    # Maple year, e.g. 2026. Default: NODEMaple settings file, else newest Maple.
+    [string]$MapleVersion = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,11 +48,27 @@ $root = $PSScriptRoot
 $order = @('Utils', 'Structure', 'Timber', 'Steel', 'Concrete')
 
 if ($Cmaple -eq '') {
-    $found = Get-ChildItem 'C:\Program Files\Maple *\bin.X86_64_WINDOWS\cmaple.exe' -ErrorAction SilentlyContinue |
-        Sort-Object FullName -Descending | Select-Object -First 1
-    if ($null -eq $found) { throw 'cmaple.exe not found - pass -Cmaple <path>' }
-    $Cmaple = $found.FullName
+    $source = '-MapleVersion'
+    if ($MapleVersion -eq '') {
+        $settings = Join-Path $env:APPDATA 'NODEMaple\settings.json'
+        if (Test-Path $settings) {
+            $MapleVersion = [string]((Get-Content $settings -Raw | ConvertFrom-Json).maple_version)
+            $source = "settings file $settings"
+        }
+    }
+    if ($MapleVersion -ne '') {
+        $Cmaple = "C:\Program Files\Maple $MapleVersion\bin.X86_64_WINDOWS\cmaple.exe"
+        if (-not (Test-Path $Cmaple)) { throw "Maple $MapleVersion (from $source) is not installed: $Cmaple" }
+    } else {
+        $found = Get-ChildItem 'C:\Program Files\Maple *\bin.X86_64_WINDOWS\cmaple.exe' -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+        if ($null -eq $found) { throw 'cmaple.exe not found - pass -Cmaple <path>' }
+        $Cmaple = $found.FullName
+    }
 }
+# cmaple takes its installation folder from MAPLE; another version there mixes versions
+$env:MAPLE = Split-Path (Split-Path $Cmaple -Parent) -Parent
+Write-Host "Maple: $Cmaple"
 
 function ConvertTo-MaplePath([string]$p) { return ((Resolve-Path $p).Path -replace '\\', '/') }
 

@@ -86,8 +86,9 @@ Input:
   run               : True -> execute (spawn cmaple, calculate, export);
                       False -> dry run: validate and echo inputs in
                       debug without spawning Maple
-  maple_version     : Maple year, e.g. "2026" (ignored when the
-                      MAPLE environment variable is set)
+  maple_version     : Maple year, e.g. "2026"; optional - empty =
+                      NODEMaple settings file (%APPDATA%\\NODEMaple\\
+                      settings.json), else the newest installed Maple
 
 Output:
   loadcase_list      : names in calculation order (index key for
@@ -148,10 +149,35 @@ def ascii_safe(s):
 # Configuration
 # ---------------------------------------------------------------------------
 
-if os.environ.get("MAPLE"):
-    MAPLE_ROOT = os.environ["MAPLE"]
-else:
-    MAPLE_ROOT = os.path.join(r"C:\Program Files", f"Maple {maple_version}")
+def _maple_root(maple_version):
+    """Maple installation to start (backlog #17): the maple_version input if
+    connected, else "maple_version" in the NODEMaple settings file
+    %APPDATA%\\NODEMaple\\settings.json, else the newest installed Maple.
+    The MAPLE environment variable is not used: set to another version it
+    mixes Maple versions. The started cmaple gets a matching MAPLE."""
+    import glob, json
+    v = "" if maple_version is None else str(maple_version).strip()
+    src = "maple_version input"
+    if not v:
+        path = os.path.join(os.environ.get("APPDATA", ""), "NODEMaple", "settings.json")
+        try:
+            with open(path, encoding="utf-8-sig") as fh:
+                v = str(json.load(fh).get("maple_version", "")).strip()
+            src = "settings file " + path
+        except (OSError, ValueError, AttributeError):
+            v = ""
+    if v:
+        root = os.path.join(r"C:\Program Files", "Maple %s" % v)
+        if not os.path.isfile(os.path.join(root, "bin.X86_64_WINDOWS", "cmaple.exe")):
+            raise RuntimeError("Maple %s (from %s) is not installed: %s" % (v, src, root))
+        return root
+    found = sorted(glob.glob(r"C:\Program Files\Maple *\bin.X86_64_WINDOWS\cmaple.exe"))
+    if not found:
+        raise RuntimeError("No Maple installation found under C:\\Program Files")
+    return os.path.dirname(os.path.dirname(found[-1]))
+
+
+MAPLE_ROOT = _maple_root(maple_version)
 
 MAPLE_PATH = os.path.join(MAPLE_ROOT, "bin.X86_64_WINDOWS", "cmaple.exe")
 

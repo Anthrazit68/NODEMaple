@@ -77,8 +77,9 @@
 #                         False = no file is kept (a temporary file is used)
 #   run                 : True = calculate (spawn cmaple); False = dry run:
 #                         check the inputs and show the XML in debug
-#   maple_version       : Maple year, e.g. "2026", default "2026" (ignored
-#                         when the MAPLE environment variable is set)
+#   maple_version       : Maple year, e.g. "2026"; optional - empty =
+#                         NODEMaple settings file (%APPDATA%\NODEMaple\
+#                         settings.json), else the newest installed Maple
 # Outputs (same as the Timber Design Check):
 #   loadcase_list       : loadcase names in input order (index key for the trees)
 #   eta_tree            : eta per executed check, sorted ascending
@@ -301,10 +302,38 @@ def parse_bridge_output(raw):
     return order, lc_max, lc_eta, lc_code, summary, err
 
 
-def run_maple_script(script, maple_version="2026", timeout=300):
+def _maple_root(maple_version):
+    """Maple installation to start (backlog #17): the maple_version input if
+    connected, else "maple_version" in the NODEMaple settings file
+    %APPDATA%\\NODEMaple\\settings.json, else the newest installed Maple.
+    The MAPLE environment variable is not used: set to another version it
+    mixes Maple versions. The started cmaple gets a matching MAPLE."""
+    import os, glob, json
+    v = "" if maple_version is None else str(maple_version).strip()
+    src = "maple_version input"
+    if not v:
+        path = os.path.join(os.environ.get("APPDATA", ""), "NODEMaple", "settings.json")
+        try:
+            with open(path, encoding="utf-8-sig") as fh:
+                v = str(json.load(fh).get("maple_version", "")).strip()
+            src = "settings file " + path
+        except (OSError, ValueError, AttributeError):
+            v = ""
+    if v:
+        root = os.path.join(r"C:\Program Files", "Maple %s" % v)
+        if not os.path.isfile(os.path.join(root, "bin.X86_64_WINDOWS", "cmaple.exe")):
+            _fail("Maple %s (from %s) is not installed: %s" % (v, src, root))
+        return root
+    found = sorted(glob.glob(r"C:\Program Files\Maple *\bin.X86_64_WINDOWS\cmaple.exe"))
+    if not found:
+        _fail("No Maple installation found under C:\\Program Files")
+    return os.path.dirname(os.path.dirname(found[-1]))
+
+
+def run_maple_script(script, maple_version=None, timeout=300):
     """Fresh cmaple per run (same contract as the other runners)."""
     import os, subprocess
-    root = os.environ.get("MAPLE") or os.path.join(r"C:\Program Files", "Maple %s" % maple_version)
+    root = _maple_root(maple_version)
     bindir = os.path.join(root, "bin.X86_64_WINDOWS")
     env = dict(os.environ); env["MAPLE"] = root
     env["PATH"] = bindir + os.pathsep + env.get("PATH", "")
@@ -325,7 +354,7 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
                          washer, shearconn, patterns, loads, netsection,
                          active_pattern=1, calculate_814_NA_DE=True,
                          xml_path="", write_file=False, run=False,
-                         maple_version="2026"):
+                         maple_version=None):
     import os, json, shutil, tempfile
     from Grasshopper import DataTree
     from Grasshopper.Kernel.Data import GH_Path
@@ -376,7 +405,7 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
     calculate_814_NA_DE = True if calculate_814_NA_DE is None else bool(calculate_814_NA_DE)
     xml_path = "" if xml_path is None else str(xml_path).strip()
     write_file, run = bool(write_file), bool(run)
-    maple_version = str(maple_version or "2026")
+    maple_version = str(maple_version).strip() if maple_version else None
 
     P = {}
     if project is not None and str(project).strip():
