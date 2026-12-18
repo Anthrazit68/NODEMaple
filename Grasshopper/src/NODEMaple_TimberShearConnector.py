@@ -21,7 +21,8 @@
 # 4b. TimberShearConnector  (OPTIONAL addon - do not wire if unused)
 #    Connect only the inputs of the chosen connector type.
 # Inputs:
-#   ConnectorType      : "Sharp Metal" | "Split ring" | "Toothed-plate"
+#   ConnectorType      : "Sharp Metal" | "Split ring" | "Toothed-plate"; optional,
+#                        unconnected or "-" = no shear connector
 #   SharpMetalType     : sharp metal product (Sharp Metal only)
 #   SharpMetalProducer : sharp metal producer (Sharp Metal only)
 #   SharpMetalStripes  : number of stripes (Sharp Metal only)
@@ -32,7 +33,8 @@
 #   ToothedPlateType   : toothed plate type (Toothed-plate only)
 #   ToothedPlateDiameter : toothed plate diameter dc [mm] (Toothed-plate only)
 # Output:
-#   shearconn          : shear connector (JSON text); the runner treats an unconnected input as None
+#   shearconn          : shear connector (JSON text); nothing when ConnectorType is
+#                        not connected (or "-"), so the component can stay unused
 # ----------------------------------------------------------------------------
 def _fail(msg):
     import Grasshopper as gh
@@ -46,6 +48,8 @@ def TimberShearConnector(ConnectorType,
                          SplitRingType=None, SplitRingDiameter=None,
                          ToothedPlateSides=None, ToothedPlateType=None,
                          ToothedPlateDiameter=None):
+    if ConnectorType is None or not str(ConnectorType).strip() or str(ConnectorType).strip() == "-":
+        return None                        # nothing connected: no shear connector
     tc = {
         "_type": "shearconnector",
         "connector_type": ConnectorType,
@@ -71,4 +75,4 @@ if "ghenv" in globals():
                                      ToothedPlateSides, ToothedPlateType, ToothedPlateDiameter)
     # JSON text: Grasshopper would show a Python dict as its keys only
     import json
-    shearconn = json.dumps(shearconn)
+    shearconn = json.dumps(shearconn) if shearconn is not None else None

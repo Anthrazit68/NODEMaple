@@ -24,7 +24,8 @@
 #   WasherProduct   : washer product, e.g. "ULS DIN 1052" | "HUS" | "HBS"
 #   ScrewWithWasher : screw used with a washer (bool)
 # Output:
-#   washer          : washer (JSON text); the runner treats an unconnected input as None
+#   washer          : washer (JSON text); nothing when no washer input is
+#                     connected, so the component can stay on the canvas unused
 # ----------------------------------------------------------------------------
 def _fail(msg):
     import Grasshopper as gh
@@ -33,6 +34,10 @@ def _fail(msg):
 
 
 def TimberFastenerWasher(WasherProducer, WasherProduct, ScrewWithWasher):
+    if WasherProducer is None and WasherProduct is None:
+        return None                        # nothing connected: no washer
+    if WasherProducer is None or WasherProduct is None:
+        _fail("WasherProducer and WasherProduct are both required")
     return {
         "_type": "washer",
         "producer": str(WasherProducer),   # e.g. 'ROTHOBLAAS'
@@ -46,4 +51,4 @@ if "ghenv" in globals():
     washer = TimberFastenerWasher(WasherProducer, WasherProduct, ScrewWithWasher)
     # JSON text: Grasshopper would show a Python dict as its keys only
     import json
-    washer = json.dumps(washer)
+    washer = json.dumps(washer) if washer is not None else None
