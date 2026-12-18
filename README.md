@@ -16,7 +16,8 @@ NODE rådgivende ingeniører AS does neither own this software nor is legally re
 
 # Download and Installation
 ## Download
-- The software can be downloaded from Codeberg https://codeberg.org/Anthrazit68/NODEMaple (original) or GitHub https://github.com/Anthrazit68/NODEMaple (mirror).
+- Releases can be downloaded from Codeberg https://codeberg.org/Anthrazit68/NODEMaple (branch `main` and its release tags).
+- Development takes place on GitHub https://github.com/Anthrazit68/NODEMaple (all branches, including work in progress). The two are not mirrored: Codeberg is updated at each release.
 ## Maple
 - A valid license of Maple (see https://www.maplesoft.com/products/Maple/) is required to run this software. Usually the latest release of the program is required.
 - Before running the workbooks, the NODElibrary package needs to be installed or updated. This is done by running "Install NODELibrary.mw" once.
@@ -24,17 +25,19 @@ NODE rådgivende ingeniører AS does neither own this software nor is legally re
 - Calculation sheets
   - NODETimber.maple: timber design
   - NODESteel_basic.maple: steel material and profile properties
-  - NDOEConcrete_basic.maple: concrete material properties
+  - NODEConcrete_basic.maple: concrete material properties
   - NODEStatics.maple: static calculation example
 
 ## Grasshopper
 - NODELibrary has to be installed first (see Maple installation above)
 - A valid license of Rhino (https://www.rhino3d.com) and Grasshopper is required to run Grasshopper components (in addition to a valid Maple license).
-- It is recommended to set the system variable **MAPLE = C:\Program Files\Maple 2026** (Linux see Maple help file). Alternatively set canvas input "maple_version".
+- The Grasshopper components use the newest installed Maple. To choose a version, create the file **%APPDATA%\NODEMaple\settings.json** with the content `{"maple_version": "2026"}`, or connect the component input "maple_version". The environment variable MAPLE is not used (and is best not set, as it makes Maple start the wrong version).
 - Copy NODEMaple\Grasshopper\userobjects folder to UserObjects folder (File - Special Folders - User Object folder)
-- It is recommended to open and go through the 2 delivered example files. Start Rhino and Grasshopper, and open them in the /Grasshopper/examples folder.
+- It is recommended to open and go through the delivered example files. Start Rhino and Grasshopper, and open them in the /Grasshopper/examples folder.
   - "NODEMaple Properties.gh": material and section properties for timber, steel and concrete material
   - "NODEMaple Timberdesign.gh": structural timber design according to EC5, norwegian NA
+  - "NODEMaple TimberFastenerDesign.gh": timber connections with fasteners according to EC5 section 8, norwegian NA
+  - "NODEMaple XML.gh": runs calculations saved as NODEMaple XML files
 - Enable canvas to check connection to Maple
 - In case of non-functionality check that Maple has valid license
 
