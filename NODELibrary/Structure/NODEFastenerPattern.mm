@@ -1382,7 +1382,7 @@ NODEFastenerPattern := module()
 
 		# geometry of beams
 		len := 100;		# length of beam
-		geometry:-point(O, [0, 0]);	# origo, letter "O"
+		geometry:-point(BOrigin, [0, 0]);	# origo; not named O, which is protected in Maple (backlog #16)
 		beamBoundarylines := [];			
 		beamPoints := [];
 		alpha := table();
@@ -1417,15 +1417,15 @@ NODEFastenerPattern := module()
 				geometry:-point(parse(cat("BPC", i)), [len * cos(alpha[i]), len * sin(alpha[i])]);			
 				beamPoints := [op(beamPoints), parse(cat("BPC", i))];
 				# BC...Beam Center (line)
-				geometry:-line(parse(cat("BC", i)),  [O, parse(cat("BPC", i))]);			# centerline, from origo, letter "O" to beam endpoint B1, or B2
+				geometry:-line(parse(cat("BC", i)),  [BOrigin, parse(cat("BPC", i))]);			# centerline, from origo BOrigin to beam endpoint B1, or B2
 
 	
 				h := convert(sectiondataAll[i]["h"], 'unit_free');
 			
 				# 2.) create left and right beam sides
 				# 2a.)BOL...Beam Origo Left, BOR...Beam Origo Right
-				geometry:-point(parse(cat("BOL", i)), [geometry:-coordinates(O)[1] - h / 2 * sin(alpha[i]), geometry:-coordinates(O)[2] + h / 2 * cos(alpha[i])]);		# point on left side of beam grid line
-				geometry:-point(parse(cat("BOR", i)), [geometry:-coordinates(O)[1] + h / 2 * sin(alpha[i]), geometry:-coordinates(O)[2] - h / 2 * cos(alpha[i])]);		# point on right side of beam grid line
+				geometry:-point(parse(cat("BOL", i)), [geometry:-coordinates(BOrigin)[1] - h / 2 * sin(alpha[i]), geometry:-coordinates(BOrigin)[2] + h / 2 * cos(alpha[i])]);		# point on left side of beam grid line
+				geometry:-point(parse(cat("BOR", i)), [geometry:-coordinates(BOrigin)[1] + h / 2 * sin(alpha[i]), geometry:-coordinates(BOrigin)[2] - h / 2 * cos(alpha[i])]);		# point on right side of beam grid line
 				beamPoints := [op(beamPoints), parse(cat("BOL", i)), parse(cat("BOR", i))];
 
 				# 2b.) BLL...beam line left, BLR...beam line right
@@ -1446,12 +1446,12 @@ NODEFastenerPattern := module()
 
 				# BSC...Beam Start Center, BEC...Beam End Center (points), calculated with lengths
 				# length... = "false" should not be possible anymore, as we allow for parallel lines to other beam with values
-				x := geometry:-coordinates(O)[1] - lengthleft * cos(alpha[i]);
-				y := geometry:-coordinates(O)[2] - lengthleft * sin(alpha[i]);
+				x := geometry:-coordinates(BOrigin)[1] - lengthleft * cos(alpha[i]);
+				y := geometry:-coordinates(BOrigin)[2] - lengthleft * sin(alpha[i]);
 				geometry:-point(parse(cat("BSC", i)), [x, y]);
 
-				x := geometry:-coordinates(O)[1] + lengthright * cos(alpha[i]);
-				y := geometry:-coordinates(O)[2] + lengthright * sin(alpha[i]);
+				x := geometry:-coordinates(BOrigin)[1] + lengthright * cos(alpha[i]);
+				y := geometry:-coordinates(BOrigin)[2] + lengthright * sin(alpha[i]);
 				geometry:-point(parse(cat("BEC", i)), [x, y]);
 	
 				# 4.) create start and end line of beam
