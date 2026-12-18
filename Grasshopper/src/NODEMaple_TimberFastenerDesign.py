@@ -1,0 +1,475 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Copyright (C) 2026 Andreas Zieritz
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details: https://www.gnu.org/licenses/gpl-3.0.txt
+
+# ============================================================================
+# NODEMaple_TimberFastenerDesign - Grasshopper timber fastener design
+# ============================================================================
+# One GHPython component per file. Each input component VALIDATES its
+# inputs and emits its values as JSON text - no XML, no units.
+# This runner writes these values as a NODEMaple XML file (the same format
+# the Maple sheet exports) and runs it headless through
+# NODEBridge:-RunXML in a fresh cmaple (backlog #11c) - the same,
+# validated path as the XML runner. Units are attached in the XML text.
+#
+# Component layout on canvas (file names NODEMaple_<component>.py):
+#
+#   [TimberConnectionDefinition] --+
+#   [TimberMemberData]          ---+
+#   [TimberFastenerInput]       ---+--> [TimberFastenerDesign runner]
+#   [TimberFastenerWasher] (opt)-+
+#   [TimberShearConnector] (opt)-+
+#   [TimberFastenerPattern]     ---+
+#   [TimberConnectionLoads]     ---+
+#   [TimberNetSectionCheck] (opt)+
+#
+#   service class and load duration: value lists from
+#   NODEMaple_TimberClasses, straight into the runner (as for
+#   NODEMaple_BeamMaterial in the Timber Design Check)
+#
+# Convention: unconnected optional addons arrive as None -> the Maple
+# wrapper writes the format defaults ('false' / ShearConnector='-').
+#
+# Paste a whole file into one GHPython component. Each file carries its own
+# copy of _fail, because components cannot see each other's code, and ends
+# with the call that sets the outputs. Name the component inputs and outputs
+# exactly as listed in the file; inputs marked "list" need List Access.
+# ============================================================================
+
+# ============================================================================
+# RUNNER: TimberFastenerDesign
+# ----------------------------------------------------------------------------
+# Inputs (same names as the Timber Design Check where they mean the same).
+# List Access only for members, patterns and loads - all other inputs are
+# Item Access; the runner stops with a message if one is set wrongly.
+#   project             : JSON from NODEMaple_ProjectParameters; project and
+#                         position data written into the XML (empty = none)
+#   conn                : connection, from TimberConnectionDefinition
+#   members             : list of 2 members, from TimberMemberData (list)
+#   service_class       : service class "1" | "2" | "3", for both members
+#                         (value list from NODEMaple_TimberClasses)
+#   load_duration       : load duration class "Permanent" ... "Instantaneous",
+#                         for both members (value list from NODEMaple_TimberClasses)
+#   fastener            : fastener, from TimberFastenerInput
+#   washer              : washer, from TimberFastenerWasher; optional
+#   shearconn           : shear connector, from TimberShearConnector; optional
+#   patterns            : patterns, from TimberFastenerPattern (list)
+#   loads               : loadcases, from TimberConnectionLoads (list)
+#   netsection          : net section settings, from TimberNetSectionCheck; optional
+#   active_pattern      : pattern to calculate, 1-based, default 1
+#   calculate_814_NA_DE : also calculate 8.1.4 NA DE (bool), default True
+#   xml_path            : target .xml file (mandatory when run=True and
+#                         write_file=True; ignored when write_file=False)
+#   write_file          : True = keep the calculated input as a NODEMaple
+#                         .xml file at xml_path, overwriting an existing file;
+#                         an existing file is deleted BEFORE the run, so a
+#                         failed run cannot leave a stale file behind.
+#                         False = no file is kept (a temporary file is used)
+#   run                 : True = calculate (spawn cmaple); False = dry run:
+#                         check the inputs and show the XML in debug
+#   maple_version       : Maple year, e.g. "2026", default "2026" (ignored
+#                         when the MAPLE environment variable is set)
+# Outputs (same as the Timber Design Check):
+#   loadcase_list       : loadcase names in input order (index key for the trees)
+#   eta_tree            : eta per executed check, sorted ascending
+#                         (branch i = loadcase i; governing check = last item)
+#   check_tree          : check code per eta (812, 62net, ...)
+#   etamax_tree         : max eta per loadcase (-1 if none)
+#   code_tree           : governing check per loadcase
+#   eta_max             : maximum utilization over all loadcases
+#   governing_loadcase  : name of the governing loadcase
+#   governing_code      : code of the governing check
+#   saved               : True if the XML file was written to xml_path
+#                         (always False when write_file=False)
+#   error               : first error message of the run, or None
+#   debug               : header (XML file, loadcases) followed by the raw
+#                         Maple output; in a dry run the XML text
+#
+# The plain values are written as a NODEMaple XML file (fastener_xml) and
+# run by NODEBridge:-RunXML - exactly the path of the XML runner, validated
+# against the NTNU C1 baseline. One fresh cmaple per run: no session state,
+# so no geometry/loads phases are needed.
+# ============================================================================
+
+def _fail(msg):
+    import Grasshopper as gh
+    ghenv.Component.AddRuntimeMessage(gh.Kernel.GH_RuntimeMessageLevel.Error, msg)
+    raise ValueError(msg)
+
+
+def _xa(v):
+    """XML attribute value (single-quoted)."""
+    s = "false" if v is None else str(v)
+    return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+             .replace("'", "&apos;"))
+
+
+def _num(v):
+    return "%.10g" % float(v)
+
+
+def _unit(v, unit):
+    """Maple value with unit as the sheet writes it; 0 stays a plain 0."""
+    v = float(v)
+    return "0" if v == 0.0 else "%s*Units:-Unit(%s)" % (_num(v), unit)
+
+
+def _attrs(d):
+    return " ".join("%s = '%s'" % (k, _xa(v)) for k, v in d.items())
+
+
+def fastener_xml(conn, env, members, fastener, washer, shearconn,
+                 patterns, loads, netsection, active_pattern=1,
+                 na_de_814=True, position=("GH", "Grasshopper fastener design"),
+                 project=("", "", "")):
+    """Plain Grasshopper values -> NODEMaple XML text (Section 8)."""
+    if any(m["standard"] == "NS-EN 10025-2" for m in members) or \
+            "Steel" in (conn["material1"], conn["material2"]):
+        _fail("Steel members are not supported by the Grasshopper fastener "
+              "path yet (no validated steel example) - use the Maple sheet "
+              "or an XML export with the XML runner.")
+    if not loads:
+        _fail("No loadcases connected.")
+    if not patterns:
+        _fail("No fastener pattern connected.")
+    if not 1 <= int(active_pattern) <= len(patterns):
+        _fail("activePattern %s outside 1..%d" % (active_pattern, len(patterns)))
+    netsection = netsection or {"check_part1": "ft,0,d", "check_part2": "ft,0,d"}
+    sheet = {"ft,0,d": "f t,0,d", "fc,0,d": "f c,0,d"}
+
+    sc, ldc = env["service_class"], env["load_duration_class"]
+    act = {"activeloadcase": loads[0]["name"], "activematerial": "",
+           "activesection": "", "activeFastenerPattern": str(int(active_pattern)),
+           "calculate_814_NA_DE": "true" if na_de_814 else "false"}
+    bout1 = conn.get("bout1")
+    for m in members:
+        k = str(m["index"])
+        act["activematerial" + k] = "%s / Service class %s / %s" % (m["grade"], sc, ldc)
+        wtxt = _num(m["width"])
+        if k == "1" and bout1:
+            wtxt += "(%s)" % _num(bout1)
+        act["activesection" + k] = "Rectangular / %sx%s" % (wtxt, _num(m["height"]))
+
+    lcs = []
+    for lc in loads:
+        lcs.append({"name": lc["name"],
+                    "F_axGk": "false", "F_axQk": "false", "F_axd": _unit(lc["F_axd"], "kN"),
+                    "F_hGk": "false", "F_hQk": "false", "F_hd": _unit(lc["F_hd"], "kN"),
+                    "F_vGk": "false", "F_vQk": "false", "F_vd": _unit(lc["F_vd"], "kN"),
+                    "M_yGk": "false", "M_yQk": "false", "M_yd": _unit(lc["M_yd"], "kN*m"),
+                    "f_814": _num(lc["f_814"]),
+                    "loadcenter_x": _num(lc["center_x"]),
+                    "loadcenter_y": _num(lc["center_y"])})
+
+    c = {"bout1": _unit(bout1, "mm") if bout1 else "false",
+         "Anet_pargrain1": sheet[netsection["check_part1"]],
+         "Anet_pargrain2": sheet[netsection["check_part2"]],
+         "connection1": conn["material1"], "connection2": conn["material2"],
+         "connectionInsideLayers": str(int(conn["inside_layers"])),
+         "connectionInsideTolerance": _unit(conn.get("layer_tolerance") or 0, "mm")}
+    for m in members:
+        k = str(m["index"])
+        c["angleleft" + k] = _unit(m["angle_left"], "arcdeg")
+        c["angleright" + k] = _unit(m["angle_right"], "arcdeg")
+        c["cutleft" + k], c["cutright" + k] = m["cut_left"], m["cut_right"]
+        c["lengthleft" + k] = _unit(m["length_left"], "mm")
+        c["lengthright" + k] = _unit(m["length_right"], "mm")
+        c["graindirection" + k] = _num(m["grain_direction"])
+    for k in ("angleleft", "angleright", "cutleft", "cutright", "lengthleft",
+              "lengthright", "graindirection"):
+        c[k + "steel"] = "false"
+
+    f = {"chosenFastener": fastener["type"],
+         "calculateAsNail": "true" if fastener["calculate_as_nail"] else "false",
+         "nailForm": fastener["shape"] or "false", "nailSurface": fastener["surface"] or "false",
+         "fastenerProducer": fastener["producer"], "fastenerProduct": fastener["product"],
+         # diameter as a float (12.0): the fastener catalogue is indexed by
+         # float diameters, and 12 and 12.0 are different Maple table keys
+         "fastener_d": "%r*Units:-Unit(mm)" % float(fastener["d"]),
+         "fastener_ls": _unit(fastener["ls"], "mm"),
+         # no head diameter (dowel): written as undefined, as the sheet does
+         "fastener_dh": _unit(fastener["dh"], "mm") if fastener.get("dh") is not None else "false",
+         "predrilled": "true" if fastener["predrilled"] else "false",
+         "ignoreReqPredrilled": "true" if fastener["ignore_predrill_req"] else "false",
+         "staggered1": "true" if fastener["staggered1"] else "false",
+         "staggered2": "true" if fastener["staggered2"] else "false",
+         "alphaScrew": _unit(fastener["alpha_screw"], "arcdeg"),
+         "washerProducer": "false", "washerProduct": "false", "screwWithWasher": "false",
+         "ShearConnector": "-", "SharpMetalProduct": "false", "SharpMetalProducer": "false",
+         "SharpMetalStripes": "false", "SharpMetalLength": "0", "SplitRingtype": "false",
+         "SplitRingdc": "false", "ToothedPlatesides": "false", "ToothedPlatetype": "false",
+         "ToothedPlatedc": "false"}
+    if fastener.get("bolt_grade") and fastener["type"] == "Bolt":
+        f["boltgrade"] = fastener["bolt_grade"]
+    if washer:
+        f.update({"washerProducer": washer["producer"], "washerProduct": washer["product"],
+                  "screwWithWasher": "true" if washer["screw_with_washer"] else "false"})
+    if shearconn:
+        t = shearconn["connector_type"]
+        f["ShearConnector"] = t
+        if t == "Sharp Metal":
+            f.update({"SharpMetalProduct": shearconn["product"], "SharpMetalProducer": shearconn["producer"],
+                      "SharpMetalStripes": shearconn["stripes"],
+                      "SharpMetalLength": _unit(shearconn["length"], "mm")})
+        elif t == "Split ring":
+            f.update({"SplitRingtype": shearconn["ring_type"], "SplitRingdc": _unit(shearconn["dc"], "mm")})
+        elif t == "Toothed-plate":
+            f.update({"ToothedPlatesides": shearconn["sides"], "ToothedPlatetype": shearconn["plate_type"],
+                      "ToothedPlatedc": _unit(shearconn["dc"], "mm")})
+
+    pats = []
+    for i, pt in enumerate(patterns, 1):
+        a = {"name": str(i), "reactionforces": "true" if pt["reactionforces"] else "false",
+             "FastenerPatternUnits": pt.get("units") or "mm",
+             "FastenerPatternCoordinates": pt["coordinates"] if pt.get("coordinates") else "false"}
+        groups = pt.get("groups") or []
+        if len(groups) > 3:
+            _fail("Pattern %d: at most 3 groups, got %d" % (i, len(groups)))
+        for j in range(1, 4):
+            if j <= len(groups):
+                g = groups[j - 1]
+                a.update({"grid_x%d" % j: g["grid_x"], "grid_y%d" % j: g["grid_y"],
+                          "center_x%d" % j: _num(g["center_x"]), "center_y%d" % j: _num(g["center_y"]),
+                          "grid_alpha_1%d" % j: _num(g["alpha1"]), "grid_alpha_2%d" % j: _num(g["alpha2"]),
+                          "FastenerPatternType%d" % j: pt["pattern_type"]})
+            else:
+                a["FastenerPatternType%d" % j] = "-"
+        pats.append(a)
+
+    ct = "NS-EN 1995-1-1, Section 8: Fasteners"
+    X = ['<?xml version="1.0" encoding="UTF-8"?>',
+         "<database version = '2025-01' source_software = 'https://github.com/Anthrazit68/NODEMaple'>",
+         "  <projectdata %s/>" % _attrs({"client": project[2], "projectnumber": project[0], "projecttitle": project[1]}),
+         "  <materials>", "    <timber/>", "  </materials>",
+         "  <sections>", "    <timber/>", "  </sections>",
+         "  <calculations>",
+         "    <calculation calculationtype = '%s'>" % ct,
+         "      <calculation %s>" % _attrs({"calculationtype": ct, "positionnumber": position[0], "positiontitle": position[1]}),
+         "        <activesettings %s/>" % _attrs(act),
+         "        <loadcases>"]
+    X += ["          <loadcase %s/>" % _attrs(lc) for lc in lcs]
+    X += ["        </loadcases>", "        <structure>",
+          "          <connection %s/>" % _attrs(c),
+          "          <fastener %s/>" % _attrs(f),
+          "          <FastenerPatterns>"]
+    X += ["            <FastenerPattern %s/>" % _attrs(a) for a in pats]
+    X += ["          </FastenerPatterns>", "        </structure>",
+          "      </calculation>", "    </calculation>", "  </calculations>", "</database>", ""]
+    return "\n".join(X)
+
+
+def parse_bridge_output(raw):
+    """REC/ERR lines of NODEBridge:-RunLoadcases -> plain Python values."""
+    lc_max, lc_eta, lc_code, order = {}, {}, {}, []
+    summary = {"etamax": None, "governingloadcase": "", "governingcode": ""}
+    err = None
+    for line in raw.splitlines():
+        s = line.strip(); parts = s.split("|")
+        if s.startswith("REC|lcorder|") and len(parts) >= 4:
+            order = [n for n in parts[3].split(",") if n]
+        elif s.startswith("REC|lc|") and len(parts) == 5:
+            try:
+                lc_max[parts[2]] = float(parts[4])
+            except ValueError:
+                pass
+        elif s.startswith("REC|eta|") and len(parts) == 5:
+            try:
+                lc_eta.setdefault(parts[2], []).append((parts[3], float(parts[4])))
+            except ValueError:
+                pass
+        elif s.startswith("REC|code|") and len(parts) >= 5:
+            lc_code[parts[2]] = parts[3]
+        elif s.startswith("REC|summary|") and len(parts) == 4 and parts[2] in summary:
+            try:
+                summary[parts[2]] = float(parts[3]) if parts[2] == "etamax" else parts[3]
+            except ValueError:
+                pass
+        elif s.startswith("ERR|") and err is None:
+            err = s[4:]
+    if err is None and summary["etamax"] is None:
+        err = "no result from Maple (no summary line) - see debug"
+    return order, lc_max, lc_eta, lc_code, summary, err
+
+
+def run_maple_script(script, maple_version="2026", timeout=300):
+    """Fresh cmaple per run (same contract as the other runners)."""
+    import os, subprocess
+    root = os.environ.get("MAPLE") or os.path.join(r"C:\Program Files", "Maple %s" % maple_version)
+    bindir = os.path.join(root, "bin.X86_64_WINDOWS")
+    env = dict(os.environ); env["MAPLE"] = root
+    env["PATH"] = bindir + os.pathsep + env.get("PATH", "")
+    proc = subprocess.Popen([os.path.join(bindir, "cmaple.exe"), "-q"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, cwd=bindir, env=env,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        out, _ = proc.communicate(input=script, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        out, _ = proc.communicate()
+        raise RuntimeError("cmaple did not finish within %s s" % timeout)
+    return out
+
+
+def TimberFastenerDesign(project, conn, members, service_class, load_duration, fastener,
+                         washer, shearconn, patterns, loads, netsection,
+                         active_pattern=1, calculate_814_NA_DE=True,
+                         xml_path="", write_file=False, run=False,
+                         maple_version="2026"):
+    import os, json, shutil, tempfile
+    from Grasshopper import DataTree
+    from Grasshopper.Kernel.Data import GH_Path
+
+    # Access check: a wrongly set List/Item Access does not fail by itself
+    # (a list [False] counts as "true" in Python), so stop with a message.
+    def _is_list(v):
+        return v is not None and not isinstance(v, (str, bytes, dict)) and hasattr(v, "__iter__")
+    item_inputs = (("project", project), ("conn", conn), ("service_class", service_class),
+                   ("load_duration", load_duration), ("fastener", fastener), ("washer", washer),
+                   ("shearconn", shearconn), ("netsection", netsection),
+                   ("active_pattern", active_pattern), ("calculate_814_NA_DE", calculate_814_NA_DE),
+                   ("xml_path", xml_path), ("write_file", write_file), ("run", run),
+                   ("maple_version", maple_version))
+    wrong = [n for n, v in item_inputs if _is_list(v)]
+    if wrong:
+        _fail("Set these inputs to Item Access: " + ", ".join(wrong))
+    wrong = [n for n, v in (("members", members), ("patterns", patterns), ("loads", loads))
+             if v is not None and not _is_list(v)]
+    if wrong:
+        _fail("Set these inputs to List Access: " + ", ".join(wrong))
+
+    # The input components pass JSON text (Grasshopper shows a Python dict
+    # as its keys only); read it back. Unconnected optional blocks stay None.
+    def _load(v, name):
+        if v is None or isinstance(v, dict):
+            return v
+        txt = str(v).strip()
+        if not txt:
+            return None
+        try:
+            return json.loads(txt)
+        except ValueError:
+            _fail("%s input is not valid JSON - connect it to the %s output" % (name, name))
+    conn, fastener = _load(conn, "conn"), _load(fastener, "fastener")
+    washer, shearconn = _load(washer, "washer"), _load(shearconn, "shearconn")
+    netsection = _load(netsection, "netsection")
+    members = [_load(m, "members") for m in (members or [])]
+    patterns = [_load(x, "pattern") for x in (patterns or [])]
+    loads = [_load(x, "load") for x in (loads or [])]
+    if conn is None:
+        _fail("conn missing - connect TimberConnectionDefinition")
+    if fastener is None:
+        _fail("fastener missing - connect TimberFastenerInput")
+
+    # unconnected inputs arrive as None
+    active_pattern = active_pattern or 1
+    calculate_814_NA_DE = True if calculate_814_NA_DE is None else bool(calculate_814_NA_DE)
+    xml_path = "" if xml_path is None else str(xml_path).strip()
+    write_file, run = bool(write_file), bool(run)
+    maple_version = str(maple_version or "2026")
+
+    P = {}
+    if project is not None and str(project).strip():
+        try:
+            P = json.loads(str(project))
+        except ValueError:
+            _fail("project input is not valid JSON")
+    P = dict((k, str(P.get(k, "") or "")) for k in
+             ("project_number", "project_title", "client", "position_number", "position_text"))
+
+    service_class = "" if service_class is None else str(service_class).strip()
+    load_duration = "" if load_duration is None else str(load_duration).strip()
+    if service_class not in ("1", "2", "3"):
+        _fail("service_class must be 1, 2 or 3, got %r" % service_class)
+    if not load_duration:
+        _fail("load_duration missing (e.g. Short-term)")
+    env = {"service_class": service_class, "load_duration_class": load_duration}
+
+    trees = [DataTree[object]() for _ in range(4)]   # eta, check, etamax, code
+    if members is None or len(list(members)) != 2:
+        _fail("Runner needs exactly 2 member objects.")
+    if washer is not None and fastener["type"] not in ("Bolt", "Screw"):
+        _fail("Washer addon requires a bolt or screw fastener.")
+    if run and write_file and not xml_path:
+        _fail("xml_path missing (required because write_file=True)")
+    loads = list(loads)
+    members = list(members)
+    xml = fastener_xml(conn, env, members, fastener, washer, shearconn,
+                       list(patterns), loads, netsection,
+                       active_pattern, calculate_814_NA_DE,
+                       position=(P["position_number"], P["position_text"]),
+                       project=(P["project_number"], P["project_title"], P["client"]))
+    names = [lc["name"] for lc in loads]               # input order
+    if not run:
+        return [names] + trees + [None, "", "", False, None,
+                                  "DRY RUN (run=False): inputs accepted, nothing sent to Maple\n\n" + xml]
+
+    # write_file=True: delete an existing target BEFORE the run, so a
+    # failed run cannot leave a stale file behind that looks current.
+    if write_file and os.path.exists(xml_path):
+        try:
+            os.remove(xml_path)
+        except OSError:
+            pass
+    fd, tmp = tempfile.mkstemp(prefix="NODEMaple_fastener_", suffix=".xml")
+    os.close(fd)
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(xml)
+    fwd = tmp.replace("\\", "/").replace('"', '\\"')
+    script = "\n".join([
+        "kernelopts(printbytes=false):", "interface(prettyprint=0):", "with(Units[Simple]):",
+        "if not type(NODEBridge, `module`) then",
+        '    printf("ERR|NODEBridge not found - rebuild NODELibrary.Utils.maple\\n"):',
+        "else",
+        '    NODEBridge:-RunXML("%s", "NS-EN 1995-1-1, Section 8: Fasteners"):' % fwd,
+        "end if:", "quit:", ""])
+    try:
+        raw = run_maple_script(script, maple_version)
+    finally:
+        try:
+            if not write_file:
+                os.remove(tmp)
+        except OSError:
+            pass
+    order, lc_max, lc_eta, lc_code, summary, err = parse_bridge_output(raw)
+
+    saved = False
+    if write_file:
+        if err is None:
+            shutil.copyfile(tmp, xml_path)
+            saved = True
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+    for i, name in enumerate(names):
+        checks = sorted(lc_eta.get(name, []), key=lambda cv: (cv[1], cv[0]))
+        trees[0].AddRange([v for _, v in checks], GH_Path(i))
+        trees[1].AddRange([k for k, _ in checks], GH_Path(i))
+        trees[2].AddRange([lc_max.get(name, -1.0)], GH_Path(i))
+        trees[3].AddRange([lc_code.get(name, "")], GH_Path(i))
+    debug = ("loadcases: %s\nxml_path : %s (write_file=%s, saved=%s)\n"
+             "%d loadcase(s) calculated\n\n" % (", ".join(names), xml_path or "<none>",
+                                                write_file, saved, len(lc_max))) + raw
+    return [names] + trees + [summary["etamax"], summary["governingloadcase"],
+                              summary["governingcode"], saved, err, debug]
+
+
+# --- Grasshopper: run the component (inputs/outputs named as above) ---
+if "ghenv" in globals():
+    (loadcase_list, eta_tree, check_tree, etamax_tree, code_tree, eta_max,
+     governing_loadcase, governing_code, saved, error, debug) = TimberFastenerDesign(
+        project, conn, members, service_class, load_duration, fastener, washer, shearconn, patterns, loads,
+        netsection, active_pattern, calculate_814_NA_DE, xml_path, write_file, run,
+        maple_version)
