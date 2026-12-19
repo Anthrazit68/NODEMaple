@@ -12,83 +12,50 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details: https://www.gnu.org/licenses/gpl-3.0.txt
 
-# Part of the Grasshopper timber fastener design (see
-# NODEMaple_TimberFastenerDesign.py for the overview and the runner).
+# Part of the Grasshopper timber design, NS-EN 1995-1-1 Section 6 (see
+# NODEMaple_TimberDesignCheck.py for the overview and the runner).
 # Paste the whole file into one GHPython component; name its inputs and
-# outputs as listed below; inputs marked "list" need List Access.
+# outputs as listed below.
 
 # ----------------------------------------------------------------------------
-# 3. TimberMemberData  (block: Material and section data)
-#    EXACTLY two members, one value per member in each list (1 = outside,
-#    2 = inside). Timber/timber only: steel members are not yet supported by
-#    the Grasshopper path (no validated steel example yet).
-# Inputs:
-#   MaterialStandard : material standard, e.g. "Solid timber" | "Glulam" (list of 2)
-#   Grade            : strength class, e.g. "C24" | "GL 32c" (list of 2)
-#   SubClass         : steel subclass; steel members only, may stay unconnected (list)
-#   GrainDirection   : grain direction of the member [deg] (list of 2)
-#   Width            : member width (thickness across the connection) [mm] (list of 2)
-#   Height           : member height [mm] (list of 2)
-#   LengthLeft       : member length left of the connection centre [mm] (list of 2);
-#                      defines the member outline and so the end distances
-#   LengthRight      : member length right of the connection centre [mm] (list of 2)
-#   CutLeft          : end cut on the left, default "cut rect." (list of 2)
-#   CutRight         : end cut on the right, default "cut rect." (list of 2)
-#   AngleLeft        : end cut angle on the left [deg], default 90 (list of 2)
-#   AngleRight       : end cut angle on the right [deg], default 90 (list of 2)
+# TimberMemberData  (block: Section and material data)
+# Any timber member (beam or column): material, section and environment
+# (service class, load duration).
+# Inputs (item access):
+#   grade         : strength class, e.g. "GL 30c", or the full library material
+#                   name ("GL 30c / Service class 1 / Short-term")
+#   service_class : service class "1" | "2" | "3"
+#   load_duration : load duration class "Permanent" ... "Instantaneous"
+#   section_name  : section, e.g. "Rectangular / 140x585"
 # Output:
-#   members          : list of 2 members (JSON text each)
+#   member        : material and section of the member (JSON text)
 # ----------------------------------------------------------------------------
-def _fail(msg):
-    import Grasshopper as gh
-    ghenv.Component.AddRuntimeMessage(gh.Kernel.GH_RuntimeMessageLevel.Error, msg)
-    raise ValueError(msg)
+"""
+NODEMaple_TimberMemberData
 
+Section and material data block (worksheet page 1):
+strength class + service class + load duration compose the library
+material name; section name selects the profile.
 
-def TimberMemberData(MaterialStandard, Grade, SubClass,
-                     GrainDirection, Width, Height,
-                     LengthLeft, LengthRight,
-                     CutLeft=None, CutRight=None,
-                     AngleLeft=None, AngleRight=None):
-    def two(v, name, default=None):
-        v = list(v) if v else []
-        if not v and default is not None:
-            v = [default, default]
-        if len(v) != 2:
-            _fail("TimberMemberData: %s needs exactly 2 values (one per member)" % name)
-        return v
-    std, grd = two(MaterialStandard, "MaterialStandard"), two(Grade, "Grade")
-    gd, w, h = two(GrainDirection, "GrainDirection"), two(Width, "Width"), two(Height, "Height")
-    ll, lr = two(LengthLeft, "LengthLeft"), two(LengthRight, "LengthRight")
-    cl, cr = two(CutLeft, "CutLeft", "cut rect."), two(CutRight, "CutRight", "cut rect.")
-    al, ar = two(AngleLeft, "AngleLeft", 90.0), two(AngleRight, "AngleRight", 90.0)
-    subs = list(SubClass or []) + [None, None]     # pad: steel subclass optional
-    members = []
-    for i in range(2):
-        members.append({
-            "_type": "member",
-            "index": i + 1,                        # 1 = outside, 2 = inside
-            "standard": str(std[i]),               # 'Solid timber' | 'Glulam' ...
-            "grade": str(grd[i]),                  # 'C24' | 'GL 32c'
-            "subclass": subs[i],
-            "grain_direction": float(gd[i]),       # deg
-            "width": float(w[i]),                  # mm
-            "height": float(h[i]),                 # mm
-            "length_left": float(ll[i]),           # mm
-            "length_right": float(lr[i]),          # mm
-            "cut_left": str(cl[i]),
-            "cut_right": str(cr[i]),
-            "angle_left": float(al[i]),            # deg
-            "angle_right": float(ar[i]),           # deg
-        })
-    return members
+Value Lists from MaterialDefinitions / TimberClasses /
+TimberSections keep the library as single authority.
+If grade already contains "/" it is used as the full name.
+"""
+import json
 
+def _s(v):
+    return "" if v is None else str(v).strip()
 
-# --- Grasshopper: run the component (inputs/outputs named as above) ---
-if "ghenv" in globals():
-    members = TimberMemberData(MaterialStandard, Grade, SubClass, GrainDirection,
-                               Width, Height, LengthLeft, LengthRight,
-                               CutLeft, CutRight, AngleLeft, AngleRight)
-    # JSON text: Grasshopper would show a Python dict as its keys only
-    import json
-    members = [json.dumps(m) for m in members]
+grade = _s(grade)
+service_class = _s(service_class)
+load_duration = _s(load_duration)
+if "/" in grade or not (grade and service_class and load_duration):
+    material_name = grade               # assume full name given
+else:
+    material_name = "%s / Service class %s / %s" % (
+        grade, service_class, load_duration)
+
+member = json.dumps({
+    "material_name": material_name,
+    "section_name": _s(section_name),
+})
