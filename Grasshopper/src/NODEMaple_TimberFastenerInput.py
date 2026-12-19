@@ -22,9 +22,9 @@
 # Inputs:
 #   FastenerType              : "Bolt" | "Dowel" | "Nail" | "Screw"
 #   CalculateAsNail           : calculate the fastener as a nail (bool)
-#   Shape                     : nail shape (nails only); optional
-#   Surface                   : nail surface (nails only); optional
-#   BoltGrade                 : bolt grade (bolts only); optional
+#   Shape                     : nail shape; nails only, ignored otherwise; optional
+#   Surface                   : nail surface; nails only, ignored otherwise; optional
+#   BoltGrade                 : bolt grade; bolts only, ignored otherwise; optional
 #   Producer                  : fastener producer, as in the catalogue
 #   Product                   : fastener product, as in the catalogue; the
 #                               "producer@product" text of the fastener value
@@ -33,8 +33,9 @@
 #   Length                    : total length of the fastener ls [mm]
 #   HeadDiameter              : head diameter of the fastener dh [mm]; not used
 #                               for dowels (ignored, optional), required otherwise
-#   Predrilled                : predrilled holes (bool)
-#   IgnorePredrillRequirement : ignore the predrilling requirement (bool)
+#   Predrilled                : predrilled holes (bool); dowels are always predrilled
+#   IgnorePredrillRequirement : ignore the predrilling requirement (bool); not
+#                               used for dowels
 #   Staggered1                : fasteners staggered in member 1 (bool)
 #   Staggered2                : fasteners staggered in member 2 (bool)
 #   AlphaScrew                : angle between screw axis and grain [deg]; optional, default 90
@@ -76,20 +77,22 @@ def TimberFastenerInput(FastenerType, CalculateAsNail, Shape, Surface,
         _fail("HeadDiameter is required for a %s" % FastenerType.lower())
     else:
         dh = float(HeadDiameter)
+    is_nail, is_dowel = FastenerType == "Nail", FastenerType == "Dowel"
     return {
         "_type": "fastener",
         "type": FastenerType,
         "calculate_as_nail": bool(CalculateAsNail),
-        "shape": _text(Shape),
-        "surface": _text(Surface),
-        "bolt_grade": _text(BoltGrade),
+        # fields of other fastener types stay undefined, as in the sheet
+        "shape": _text(Shape) if is_nail else None,
+        "surface": _text(Surface) if is_nail else None,
+        "bolt_grade": _text(BoltGrade) if FastenerType == "Bolt" else None,
         "producer": producer,
         "product": product,
         "d": float(Diameter),                      # mm
         "ls": float(Length),                       # mm, total length
         "dh": dh,                                  # mm, head diameter; None for dowels
-        "predrilled": bool(Predrilled),
-        "ignore_predrill_req": bool(IgnorePredrillRequirement),
+        "predrilled": True if is_dowel else bool(Predrilled),          # dowels: drilled holes
+        "ignore_predrill_req": False if is_dowel else bool(IgnorePredrillRequirement),
         "staggered1": bool(Staggered1),
         "staggered2": bool(Staggered2),
         "alpha_screw": float(90.0 if AlphaScrew is None else AlphaScrew),  # deg

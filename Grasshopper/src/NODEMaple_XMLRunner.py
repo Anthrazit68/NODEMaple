@@ -304,7 +304,7 @@ else:
         s = line.strip()
         parts = s.split("|")
         if s.startswith("REC|lcorder|") and len(parts) >= 4:
-            tpl_order = [n for n in parts[3].split(",") if n]
+            tpl_order = [n for n in parts[3:] if n]   # names separated by "|" (they may contain commas)
         elif s.startswith("REC|lc|") and len(parts) == 5:
             try:
                 lc_max[parts[2]] = float(parts[4])
