@@ -196,12 +196,14 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
          "connectionInsideTolerance": _unit(conn.get("layer_tolerance") or 0, "mm")}
     for m in members:
         k = str(m["index"])
-        c["angleleft" + k] = _unit(m["angle_left"], "arcdeg")
-        c["angleright" + k] = _unit(m["angle_right"], "arcdeg")
         c["cutleft" + k], c["cutright" + k] = m["cut_left"], m["cut_right"]
+        # a "cut profile" end has no angle: written as undefined, as the sheet does
+        c["angleleft" + k] = "false" if m["cut_left"] == "cut profile" else _unit(m["angle_left"], "arcdeg")
+        c["angleright" + k] = "false" if m["cut_right"] == "cut profile" else _unit(m["angle_right"], "arcdeg")
         c["lengthleft" + k] = _unit(m["length_left"], "mm")
         c["lengthright" + k] = _unit(m["length_right"], "mm")
-        c["graindirection" + k] = _num(m["grain_direction"])
+        # grain direction in degrees WITH unit: a plain number is read as radians
+        c["graindirection" + k] = _unit(m["grain_direction"], "arcdeg")
     for k in ("angleleft", "angleright", "cutleft", "cutright", "lengthleft",
               "lengthright", "graindirection"):
         c[k + "steel"] = "false"
