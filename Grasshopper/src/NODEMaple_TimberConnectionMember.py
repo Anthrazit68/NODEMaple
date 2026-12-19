@@ -18,7 +18,8 @@
 # outputs as listed below; inputs marked "list" need List Access.
 
 # ----------------------------------------------------------------------------
-# 3. TimberMemberData  (block: Material and section data)
+# 3. TimberConnectionMember  (block: Material and section data of the
+#    two connection members)
 #    EXACTLY two members, one value per member in each list (1 = outside,
 #    2 = inside). Timber/timber only: steel members are not yet supported by
 #    the Grasshopper path (no validated steel example yet).
@@ -45,7 +46,7 @@ def _fail(msg):
     raise ValueError(msg)
 
 
-def TimberMemberData(MaterialStandard, Grade, SubClass,
+def TimberConnectionMember(MaterialStandard, Grade, SubClass,
                      GrainDirection, Width, Height,
                      LengthLeft, LengthRight,
                      CutLeft=None, CutRight=None,
@@ -55,7 +56,7 @@ def TimberMemberData(MaterialStandard, Grade, SubClass,
         if not v and default is not None:
             v = [default, default]
         if len(v) != 2:
-            _fail("TimberMemberData: %s needs exactly 2 values (one per member)" % name)
+            _fail("TimberConnectionMember: %s needs exactly 2 values (one per member)" % name)
         return v
     std, grd = two(MaterialStandard, "MaterialStandard"), two(Grade, "Grade")
     gd, w, h = two(GrainDirection, "GrainDirection"), two(Width, "Width"), two(Height, "Height")
@@ -86,7 +87,7 @@ def TimberMemberData(MaterialStandard, Grade, SubClass,
 
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
-    members = TimberMemberData(MaterialStandard, Grade, SubClass, GrainDirection,
+    members = TimberConnectionMember(MaterialStandard, Grade, SubClass, GrainDirection,
                                Width, Height, LengthLeft, LengthRight,
                                CutLeft, CutRight, AngleLeft, AngleRight)
     # JSON text: Grasshopper would show a Python dict as its keys only
