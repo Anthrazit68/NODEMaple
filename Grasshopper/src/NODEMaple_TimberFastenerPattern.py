@@ -24,6 +24,8 @@
 #    passed through unmodified; parsing happens on the Maple side.
 #    The group inputs are lists with one value per group (at most 3 groups).
 # Inputs:
+#   Name           : pattern name, as in the sheet's pattern list; optional,
+#                    default = position in the runner's pattern list (1, 2, ...)
 #   PatternType    : "grid" (radial patterns are not supported yet)
 #   CenterX        : x coordinate of the group centre [mm] (list, one per group)
 #   CenterY        : y coordinate of the group centre [mm] (list, one per group)
@@ -49,11 +51,12 @@ def _fail(msg):
 
 def TimberFastenerPattern(PatternType, CenterX, CenterY,
                           GridDefX, GridDefY, Alpha1, Alpha2,
-                          Coordinates=None, ReactionForces=False, Units="mm"):
+                          Coordinates=None, ReactionForces=False, Units="mm", Name=None):
     Units = Units or "mm"                       # unconnected input arrives as None
     if PatternType != "grid":
         _fail("PatternType must be grid (radial patterns are not supported yet), got %r" % PatternType)
-    p = {"_type": "pattern", "pattern_type": PatternType,
+    Name = str(Name).strip() if Name is not None else ""
+    p = {"_type": "pattern", "name": Name or None, "pattern_type": PatternType,
          "reactionforces": bool(ReactionForces), "units": Units,
          "groups": [], "coordinates": None}
     if Coordinates is not None:
@@ -80,7 +83,7 @@ def TimberFastenerPattern(PatternType, CenterX, CenterY,
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
     pattern = TimberFastenerPattern(PatternType, CenterX, CenterY, GridDefX, GridDefY,
-                                    Alpha1, Alpha2, Coordinates, ReactionForces, Units)
+                                    Alpha1, Alpha2, Coordinates, ReactionForces, Units, Name)
     # JSON text: Grasshopper would show a Python dict as its keys only
     import json
     pattern = json.dumps(pattern)

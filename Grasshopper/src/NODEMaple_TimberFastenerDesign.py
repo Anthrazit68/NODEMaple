@@ -66,7 +66,8 @@
 #   patterns            : patterns, from TimberFastenerPattern (list)
 #   loads               : loadcases, from TimberConnectionLoads (list)
 #   netsection          : net section settings, from TimberNetSectionCheck; optional
-#   active_pattern      : pattern to calculate, 1-based, default 1
+#   active_pattern      : pattern to calculate: its name, or its position in
+#                         the patterns list (1-based); default 1
 #   calculate_814_NA_DE : also calculate 8.1.4 NA DE (bool), default True
 #   xml_path            : target .xml file (mandatory when run=True and
 #                         write_file=True; ignored when write_file=False)
@@ -143,14 +144,26 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
         _fail("No loadcases connected.")
     if not patterns:
         _fail("No fastener pattern connected.")
-    if not 1 <= int(active_pattern) <= len(patterns):
-        _fail("activePattern %s outside 1..%d" % (active_pattern, len(patterns)))
+    names = [pt.get("name") or str(i) for i, pt in enumerate(patterns, 1)]
+    dup = sorted(set(n for n in names if names.count(n) > 1))
+    if dup:
+        _fail("Pattern names must be unique, repeated: %s" % ", ".join(dup))
+    key = str(active_pattern).strip()
+    if key.endswith(".0"):
+        key = key[:-2]                          # 1.0 from a number slider
+    if key in names:                            # by name first
+        active_name = key
+    elif key.isdigit() and 1 <= int(key) <= len(names):
+        active_name = names[int(key) - 1]       # then by position
+    else:
+        _fail("active_pattern %r is neither a pattern name (%s) nor a position 1..%d"
+              % (active_pattern, ", ".join(names), len(names)))
     netsection = netsection or {"check_part1": "ft,0,d", "check_part2": "ft,0,d"}
     sheet = {"ft,0,d": "f t,0,d", "fc,0,d": "f c,0,d"}
 
     sc, ldc = env["service_class"], env["load_duration_class"]
     act = {"activeloadcase": loads[0]["name"], "activematerial": "",
-           "activesection": "", "activeFastenerPattern": str(int(active_pattern)),
+           "activesection": "", "activeFastenerPattern": active_name,
            "calculate_814_NA_DE": "true" if na_de_814 else "false"}
     bout1 = conn.get("bout1")
     for m in members:
@@ -230,7 +243,7 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
 
     pats = []
     for i, pt in enumerate(patterns, 1):
-        a = {"name": str(i), "reactionforces": "true" if pt["reactionforces"] else "false",
+        a = {"name": names[i - 1], "reactionforces": "true" if pt["reactionforces"] else "false",
              "FastenerPatternUnits": pt.get("units") or "mm",
              "FastenerPatternCoordinates": pt["coordinates"] if pt.get("coordinates") else "false"}
         groups = pt.get("groups") or []
@@ -248,8 +261,12 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
         pats.append(a)
 
     ct = "NS-EN 1995-1-1, Section 8: Fasteners"
+    import time
+    off = -(time.altzone if time.localtime().tm_isdst > 0 else time.timezone) // 60
+    created = time.strftime("%Y-%m-%dT%H:%M:%S") + "%s%02d:%02d" % ("+" if off >= 0 else "-", abs(off) // 60, abs(off) % 60)
     X = ['<?xml version="1.0" encoding="UTF-8"?>',
-         "<database version = '2025-01' source_software = 'https://github.com/Anthrazit68/NODEMaple'>",
+         "<database %s>" % _attrs({"version": "2025-01", "source_software": "https://github.com/Anthrazit68/NODEMaple",
+                                  "created": created, "created_with": "Grasshopper"}),
          "  <projectdata %s/>" % _attrs({"client": project[2], "projectnumber": project[0], "projecttitle": project[1]}),
          "  <materials>", "    <timber/>", "  </materials>",
          "  <sections>", "    <timber/>", "  </sections>",
@@ -277,7 +294,7 @@ def parse_bridge_output(raw):
     for line in raw.splitlines():
         s = line.strip(); parts = s.split("|")
         if s.startswith("REC|lcorder|") and len(parts) >= 4:
-            order = [n for n in parts[3].split(",") if n]
+            order = [n for n in parts[3:] if n]   # names separated by "|" (they may contain commas)
         elif s.startswith("REC|lc|") and len(parts) == 5:
             try:
                 lc_max[parts[2]] = float(parts[4])

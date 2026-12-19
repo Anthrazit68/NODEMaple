@@ -29,7 +29,7 @@
 #
 # Output grammar (one line each, parsed by the Python side):
 #   REC|lv|text|<loadvariables>       REC|template|<key>|<value>
-#   REC|lcorder|text|<names>          REC|lc|<lc>|etamax|<eta>
+#   REC|lcorder|text|<n1>|<n2>|...        REC|lc|<lc>|etamax|<eta>
 #   REC|eta|<lc>|<code>|<eta>         REC|code|<lc>|<code>|-
 #   REC|usedcode|<lc>|<ref>|<text>    (equation reference and description
 #                                      of the governing check, if the
@@ -263,6 +263,12 @@ NODEBridge := module()
 		local aset, idx, am, as_;
 		aset := WhateverYouNeed["calculations"]["activesettings"];
 		for idx in ["1", "2"] do
+			# a member without timber material is the steel plate (e.g. NTNU C4,
+			# Limtreboka 19): skipped here, loaded below, as in the sheet
+			# (RunAfterRestoresettings_EC5_8)
+			if not assigned(aset[cat("activematerial", idx)]) then
+				next;
+			end if;
 			am := aset[cat("activematerial", idx)];
 			as_ := aset[cat("activesection", idx)];
 			Call("NODETimberEN1995:-GetMaterialdata", am, WhateverYouNeed);
@@ -277,16 +283,22 @@ NODEBridge := module()
 			end if;
 			WhateverYouNeed["sectiondataAll"][idx] := eval(WhateverYouNeed["sectiondata"]);
 			WhateverYouNeed["sections"][as_] := eval(WhateverYouNeed["sectiondata"]);
+			printf("REC|template|material%s|%s\n", idx, am);
 		end do;
-		# steel part (not yet validated against a steel example such as C4)
+		# steel part: steel catalogue (NODESteelEN1993), as in the sheet
 		if assigned(aset["activematerialsteel"]) then
-			Call("NODETimberEN1995:-GetMaterialdata", aset["activematerialsteel"], WhateverYouNeed);
+			Call("NODESteelEN1993:-GetMaterialdata", aset["activematerialsteel"], WhateverYouNeed);
+			if not assigned(WhateverYouNeed["materialdata"]["name"]) then
+				error "GetMaterialdata failed for the steel part: %1", aset["activematerialsteel"];
+			end if;
 			WhateverYouNeed["materialdataAll"]["steel"] := eval(WhateverYouNeed["materialdata"]);
-			Call("NODETimberEN1995:-GetSectiondata", aset["activesectionsteel"], WhateverYouNeed);
+			Call("NODESteelEN1993:-GetSectiondata", aset["activesectionsteel"], WhateverYouNeed);
+			if not assigned(WhateverYouNeed["sectiondata"]["name"]) then
+				error "GetSectiondata failed for the steel part: %1", aset["activesectionsteel"];
+			end if;
 			WhateverYouNeed["sectiondataAll"]["steel"] := eval(WhateverYouNeed["sectiondata"]);
+			printf("REC|template|materialsteel|%s\n", aset["activematerialsteel"]);
 		end if;
-		printf("REC|template|material1|%s\n", aset["activematerial1"]);
-		printf("REC|template|material2|%s\n", aset["activematerial2"]);
 	end proc;
 
 
@@ -323,7 +335,7 @@ NODEBridge := module()
 		else
 			lcnames := names;
 		end if;
-		printf("REC|lcorder|text|%s\n", StringTools:-Join(map(convert, lcnames, string), ","));
+		printf("REC|lcorder|text|%s\n", StringTools:-Join(map(convert, lcnames, string), "|"));	# "|": names may contain commas (NTNU C4 "Fv,ef,Rd")
 		if nops(lcnames) = 0 then
 			error "no loadcases to run";
 		end if;

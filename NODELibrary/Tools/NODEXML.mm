@@ -749,6 +749,10 @@ NODEXML := module()
 			FileTools[Text][WriteLine](logfile, cat("created: ", created));
 		end if;
 
+		if HasAttribute(xmltree, "created_with") then						# program that wrote the file, e.g. "Maple 2027.0", "Grasshopper"
+			FileTools[Text][WriteLine](logfile, cat("created with: ", AttributeValue(xmltree, "created_with")));
+		end if;
+
 		# FileTools[Text][WriteString](logfile, cat("source software: ", software, "\t version: ", xmlversion, "\n"));
 
 		# read projectdata information
@@ -1324,7 +1328,8 @@ NODEXML := module()
 		if action = "overwrite" then	# lager ny fil
 			xmlversion := "2025-01";
 			software := "https://github.com/Anthrazit68/NODEMaple";
-			xmltree := XMLElement("database", ["version" = xmlversion, "source_software" = software, "created" = convert(Date(), string)]);		# general information
+			xmltree := XMLElement("database", ["version" = xmlversion, "source_software" = software, "created" = convert(Date(), string),
+				"created_with" = StringTools:-Split(kernelopts(version), ",")[1]]);		# general information; created_with e.g. "Maple 2027.0"
 		else	# merge
 			xmltree := CleanXML(ParseFile(afilename));
 		end if;
