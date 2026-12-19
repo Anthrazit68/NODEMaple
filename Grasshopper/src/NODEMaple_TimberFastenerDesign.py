@@ -25,7 +25,7 @@
 # Component layout on canvas (file names NODEMaple_<component>.py):
 #
 #   [TimberConnectionDefinition] --+
-#   [TimberMemberData]          ---+
+#   [TimberConnectionMember]    ---+
 #   [TimberFastenerInput]       ---+--> [TimberFastenerDesign runner]
 #   [TimberFastenerWasher] (opt)-+
 #   [TimberShearConnector] (opt)-+
@@ -35,7 +35,7 @@
 #
 #   service class and load duration: value lists from
 #   NODEMaple_TimberClasses, straight into the runner (as for
-#   NODEMaple_BeamMaterial in the Timber Design Check)
+#   NODEMaple_TimberMemberData in the Timber Design Check)
 #
 # Convention: unconnected optional addons arrive as None -> the Maple
 # wrapper writes the format defaults ('false' / ShearConnector='-').
@@ -55,7 +55,7 @@
 #   project             : JSON from NODEMaple_ProjectParameters; project and
 #                         position data written into the XML (empty = none)
 #   conn                : connection, from TimberConnectionDefinition
-#   members             : list of 2 members, from TimberMemberData (list)
+#   members             : list of 2 members, from TimberConnectionMember (list)
 #   service_class       : service class "1" | "2" | "3", for both members
 #                         (value list from NODEMaple_TimberClasses)
 #   load_duration       : load duration class "Permanent" ... "Instantaneous",

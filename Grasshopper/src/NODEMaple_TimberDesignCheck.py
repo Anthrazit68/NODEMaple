@@ -16,10 +16,11 @@ The EC5_6 dispatch covers tension, compression, bending, shear, torsion
 and special construction types (6.4).
 
 Consumes one JSON per worksheet input block (see
-"NODEMaple Timber ULS.pdf" for the block definitions):
+"NODEMaple Timber ULS.pdf" for the block definitions); each block
+component has its own source file, Grasshopper/src/NODEMaple_<name>.py:
 
   project           <- NODEMaple_ProjectParameters   (MANDATORY)
-  material          <- NODEMaple_BeamMaterial         (MANDATORY)
+  member            <- NODEMaple_TimberMemberData     (MANDATORY)
   loadcases         <- NODEMaple_LoadDefinition xN    (MANDATORY)
   buckling          <- NODEMaple_BeamBuckling        (OPTIONAL*)
   support_check     <- NODEMaple_SupportCheck         (OPTIONAL*)
@@ -59,7 +60,7 @@ Defaults for optional blocks (matching the Limtreboka examples):
 
 Input:
   project           : JSON from NODEMaple_ProjectParameters (mandatory)
-  material          : JSON from NODEMaple_BeamMaterial (mandatory)
+  member            : JSON from NODEMaple_TimberMemberData (mandatory)
   loadcases         : JSON strings from NODEMaple_LoadDefinition
                       xN (mandatory; flattened list)
   buckling          : JSON from NODEMaple_BeamBuckling (optional,
@@ -284,7 +285,7 @@ for k in ("project_number", "project_title", "client",
           "position_number", "position_text"):
     P.setdefault(k, "")
 
-M = _parse_json(material, "material")
+M = _parse_json(member, "member")
 material_name = str(M.get("material_name", "")).strip()
 section_name = str(M.get("section_name", "")).strip()
 
@@ -387,11 +388,11 @@ def _triggers_622(v):
 def _validate():
     msgs = []
     if not material_name:
-        msgs.append("material: material_name missing - connect "
-                    "NODEMaple_BeamMaterial")
+        msgs.append("member: material_name missing - connect "
+                    "NODEMaple_TimberMemberData")
     if not section_name:
-        msgs.append("material: section_name missing - connect "
-                    "NODEMaple_BeamMaterial")
+        msgs.append("member: section_name missing - connect "
+                    "NODEMaple_TimberMemberData")
     if not cases:
         msgs.append("loadcases: none - connect at least one "
                     "NODEMaple_LoadDefinition")
