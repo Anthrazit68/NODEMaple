@@ -21,6 +21,8 @@
 # copied into every Grasshopper component.
 #
 #   Session(calculationtype)          headless start of a calculation type
+#                                     (prints the environment first)
+#   Environment()                     Maple version and library builds
 #   ImportXML(file)                   XML import + parse check + member data
 #   RunLoadcases(names)               loadcase loop, prints the REC lines
 #   SetMember(material, section)      EC5-6: active member from the catalogue
@@ -28,6 +30,11 @@
 #   RunXML(file, calculationtype)     Session + ImportXML + RunLoadcases
 #
 # Output grammar (one line each, parsed by the Python side):
+#   REC|env|maple|<Maple version>     running Maple, e.g. Maple 2027.0
+#   REC|env|library|<lib>|<built>|<built with Maple>|<commit>|<workbook>
+#                                     build stamp of each library
+#                                     (build/BuildStamp.mpl); "no build
+#                                     stamp" in <built> for older builds
 #   REC|lv|text|<loadvariables>       REC|template|<key>|<value>
 #   REC|lcorder|text|<n1>|<n2>|...        REC|lc|<lc>|etamax|<eta>
 #   REC|eta|<lc>|<code>|<eta>         REC|code|<lc>|<code>|-
@@ -56,7 +63,7 @@ NODEBridge := module()
 	description "Headless entry points for Grasshopper and scripts";
 	option package;
 
-	export Session, ImportXML, SetMember, RunLoadcases, ExportXML, RunXML, Registry;
+	export Session, Environment, ImportXML, SetMember, RunLoadcases, ExportXML, RunXML, Registry;
 
 	local Call, PrepareEC5_6, PrepareEC5_8, ParseCheck, GoverningCheck;
 
@@ -103,12 +110,34 @@ NODEBridge := module()
 
 
 	# --------------------------------------------------------------------------
+	# Running Maple version and the build stamp of every NODEMaple library,
+	# with the workbook it was loaded from.
+	# --------------------------------------------------------------------------
+	Environment := proc()
+		local lib, nm, info, path;
+		printf("REC|env|maple|%s\n", StringTools:-Split(kernelopts(version), ",")[1]);
+		for lib in ["Utils", "Structure", "Timber", "Steel", "Concrete"] do
+			nm := cat('NODEBuildInfo_', lib);
+			path := [LibraryTools:-FindLibrary(nm)];
+			path := `if`(nops(path) > 0, path[1], "");
+			if type(eval(nm), table) then
+				info := eval(nm);
+				printf("REC|env|library|%s|%s|%s|%s|%s\n", lib, info["built"], info["maple"], info["commit"], path);
+			else
+				printf("REC|env|library|%s|no build stamp|||\n", lib);
+			end if;
+		end do;
+		return NULL;
+	end proc;
+
+
 	# Headless start of one calculation type in a fresh session.
 	# --------------------------------------------------------------------------
 	Session := proc(calculationtype::string)
 		global WhateverYouNeed;
 		local reg;
 
+		Environment();
 		if not assigned(Registry[calculationtype]) then
 			error "calculation type not supported by NODEBridge: %1 (supported: %2)",
 			      calculationtype, map(op, [indices(Registry)]);

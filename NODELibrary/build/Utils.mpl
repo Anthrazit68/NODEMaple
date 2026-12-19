@@ -19,3 +19,7 @@ savelib('NODEDocumentCommon', target):
 $include "Tools/NODEBridge.mm"
 savelib('NODEBridge', target):
 
+
+# build stamp (library, Maple version, Git commit) - see build/BuildStamp.mpl
+buildlib := "Utils":
+$include "build/BuildStamp.mpl"

@@ -10,3 +10,7 @@ savelib('NODEFastenerPattern', target):
 $include "Structure/NODEStatics.mm"
 savelib('NODEStatics', target):
 
+
+# build stamp (library, Maple version, Git commit) - see build/BuildStamp.mpl
+buildlib := "Structure":
+$include "build/BuildStamp.mpl"
