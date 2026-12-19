@@ -326,6 +326,7 @@ Releases are **capability- or milestone-based, not calendar-based**:
 | 2026-12-18 | §4 | #14 done | README: Codeberg = releases, GitHub = development, no mirror; Maple version via settings file instead of `MAPLE` |
 | 2026-12-18 | §4 | #16 done | Geometry origin `O` (protected in Maple) renamed `BOrigin`; the "protected name O" warning on Maple 2027 no longer appears |
 | 2026-12-18 | §4 | Items 18 (all fastener examples), 19 (fastener icons) and 20 (user objects folder) added | Only C1 is verified among the fastener examples; the new fastener components have no icons or user objects yet |
+| 2026-12-19 | §5.2.1 | Build stamp and version report | Every library build saves `NODEBuildInfo_<Lib>` (build time, Maple used to build, Git commit, "+ uncommitted changes" flag; `build/BuildStamp.mpl`). `NODEBridge:-Session` prints `REC|env|maple|...` and `REC|env|library|<lib>|<built>|<Maple>|<commit>|<workbook>` first; TimberDesignCheck, TimberFastenerDesign and XMLRunner show them in a new `versions` output and at the top of `debug`. Tested: all 5 libraries built with the stamp, C1 via XMLRunner unchanged (1.8115 / 13 / 812) |
 
 ---
 

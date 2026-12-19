@@ -108,7 +108,10 @@ Output:
   saved              : True if the XML file was written
                        (always False when write_file=False)
   error              : first ERR| message of the run, or None
-  debug              : header (inputs, blocks in use/on defaults,
+  versions           : Maple version and installation, then one line
+                       per NODEMaple library: build time, Maple used
+                       to build, Git commit, workbook loaded
+  debug              : versions, header (inputs, blocks in use/on defaults,
                        parsed record counts, force echoes) followed
                        by the raw Maple output
 
@@ -181,6 +184,32 @@ def _maple_root(maple_version):
 MAPLE_ROOT = _maple_root(maple_version)
 
 MAPLE_PATH = os.path.join(MAPLE_ROOT, "bin.X86_64_WINDOWS", "cmaple.exe")
+
+
+def version_lines(raw, maple_root):
+    """Maple and NODEMaple library versions for the 'versions' output.
+
+    Reads the REC|env lines NODEBridge:-Session prints first:
+      REC|env|maple|<running Maple>
+      REC|env|library|<lib>|<built>|<built with Maple>|<commit>|<workbook>
+    raw=None (dry run) gives the Maple installation only."""
+    maple, libs = None, []
+    for s in (raw or "").splitlines():
+        p = s.strip().split("|")
+        if p[:3] == ["REC", "env", "maple"] and len(p) >= 4:
+            maple = p[3]
+        elif p[:3] == ["REC", "env", "library"] and len(p) >= 8:
+            if p[4] == "no build stamp":
+                libs.append("%s: no build stamp (rebuild the library)" % p[3])
+            else:
+                libs.append("%s: built %s with %s, commit %s, %s" % tuple(p[3:8]))
+    if raw is None:
+        return ["Maple: %s (not started - dry run)" % maple_root]
+    out = ["Maple: %s (%s)" % (maple or "version not reported", maple_root)]
+    if not libs:
+        libs = ["libraries: no version information - NODELibrary.Utils.maple "
+                "was built before the version stamp, rebuild it"]
+    return out + libs
 
 CALCULATIONTYPE = "NS-EN 1995-1-1, Section 6: Ultimate limit state design principles"
 CALCULATIONTYPE_SHORT = "Eurocode 5 part 1-1 ULS"
@@ -467,7 +496,8 @@ if not run:
     governing_code = ""
     saved_flag = False
     error = "DRY RUN (run=False)" if not problems else "; ".join(problems)
-    debug = ("DRY RUN - inputs parsed:\n"
+    versions = version_lines(None, MAPLE_ROOT)
+    debug = "\n".join(versions) + "\n\n" + ("DRY RUN - inputs parsed:\n"
              "material : %s\nsection  : %s\n"
              "loadcases: %s\nxml_path : %s (write_file=%s)\n"
              "h_load_area: %s\n"
@@ -757,7 +787,8 @@ else:
     saved_flag = saved
     error = err
 
-    debug = ("material : %s\nsection  : %s\n"
+    versions = version_lines(raw, MAPLE_ROOT)
+    debug = "\n".join(versions) + "\n\n" + ("material : %s\nsection  : %s\n"
              "loadcases: %s\nxml_path : %s (write_file=%s)\n"
              "h_load_area: %s\n"
              "structure blocks in use     : %s\n"

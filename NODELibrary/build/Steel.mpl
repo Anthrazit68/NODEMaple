@@ -44,3 +44,7 @@ savelib('NODESteelProfiles', target):
 $include "Steel/NODESteelEN1993.mm"
 savelib('NODESteelEN1993', target):
 
+
+# build stamp (library, Maple version, Git commit) - see build/BuildStamp.mpl
+buildlib := "Steel":
+$include "build/BuildStamp.mpl"

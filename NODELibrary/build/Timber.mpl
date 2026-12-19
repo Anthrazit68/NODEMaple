@@ -41,3 +41,7 @@ $include "Timber/NODETimberGUI.mm"
 savelib('NODETimberGUI', target):
 
 
+
+# build stamp (library, Maple version, Git commit) - see build/BuildStamp.mpl
+buildlib := "Timber":
+$include "build/BuildStamp.mpl"

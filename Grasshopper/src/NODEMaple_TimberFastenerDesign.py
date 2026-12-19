@@ -94,7 +94,10 @@
 #   saved               : True if the XML file was written to xml_path
 #                         (always False when write_file=False)
 #   error               : first error message of the run, or None
-#   debug               : header (XML file, loadcases) followed by the raw
+#   versions            : Maple version and installation, then one line
+#                         per NODEMaple library: build time, Maple used
+#                         to build, Git commit, workbook loaded
+#   debug               : versions, header (XML file, loadcases), the raw
 #                         Maple output; in a dry run the XML text
 #
 # The plain values are written as a NODEMaple XML file (fastener_xml) and
@@ -347,6 +350,32 @@ def _maple_root(maple_version):
     return os.path.dirname(os.path.dirname(found[-1]))
 
 
+def version_lines(raw, maple_root):
+    """Maple and NODEMaple library versions for the 'versions' output.
+
+    Reads the REC|env lines NODEBridge:-Session prints first:
+      REC|env|maple|<running Maple>
+      REC|env|library|<lib>|<built>|<built with Maple>|<commit>|<workbook>
+    raw=None (dry run) gives the Maple installation only."""
+    maple, libs = None, []
+    for s in (raw or "").splitlines():
+        p = s.strip().split("|")
+        if p[:3] == ["REC", "env", "maple"] and len(p) >= 4:
+            maple = p[3]
+        elif p[:3] == ["REC", "env", "library"] and len(p) >= 8:
+            if p[4] == "no build stamp":
+                libs.append("%s: no build stamp (rebuild the library)" % p[3])
+            else:
+                libs.append("%s: built %s with %s, commit %s, %s" % tuple(p[3:8]))
+    if raw is None:
+        return ["Maple: %s (not started - dry run)" % maple_root]
+    out = ["Maple: %s (%s)" % (maple or "version not reported", maple_root)]
+    if not libs:
+        libs = ["libraries: no version information - NODELibrary.Utils.maple "
+                "was built before the version stamp, rebuild it"]
+    return out + libs
+
+
 def run_maple_script(script, maple_version=None, timeout=300):
     """Fresh cmaple per run (same contract as the other runners)."""
     import os, subprocess
@@ -457,7 +486,12 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
                        project=(P["project_number"], P["project_title"], P["client"]))
     names = [lc["name"] for lc in loads]               # input order
     if not run:
-        return [names] + trees + [None, "", "", False, None,
+        try:
+            versions = version_lines(None, _maple_root(maple_version))
+        except Exception as e:
+            versions = ["Maple: %s" % e]
+        return [names] + trees + [None, "", "", False, None, versions,
+                                  "\n".join(versions) + "\n\n"
                                   "DRY RUN (run=False): inputs accepted, nothing sent to Maple\n\n" + xml]
 
     # write_file=True: delete an existing target BEFORE the run, so a
@@ -505,17 +539,18 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
         trees[1].AddRange([k for k, _ in checks], GH_Path(i))
         trees[2].AddRange([lc_max.get(name, -1.0)], GH_Path(i))
         trees[3].AddRange([lc_code.get(name, "")], GH_Path(i))
-    debug = ("loadcases: %s\nxml_path : %s (write_file=%s, saved=%s)\n"
+    versions = version_lines(raw, _maple_root(maple_version))
+    debug = "\n".join(versions) + "\n\n" + ("loadcases: %s\nxml_path : %s (write_file=%s, saved=%s)\n"
              "%d loadcase(s) calculated\n\n" % (", ".join(names), xml_path or "<none>",
                                                 write_file, saved, len(lc_max))) + raw
     return [names] + trees + [summary["etamax"], summary["governingloadcase"],
-                              summary["governingcode"], saved, err, debug]
+                              summary["governingcode"], saved, err, versions, debug]
 
 
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
     (loadcase_list, eta_tree, check_tree, etamax_tree, code_tree, eta_max,
-     governing_loadcase, governing_code, saved, error, debug) = TimberFastenerDesign(
+     governing_loadcase, governing_code, saved, error, versions, debug) = TimberFastenerDesign(
         project, conn, members, service_class, load_duration, fastener, washer, shearconn, patterns, loads,
         netsection, active_pattern, calculate_814_NA_DE, xml_path, write_file, run,
         maple_version)

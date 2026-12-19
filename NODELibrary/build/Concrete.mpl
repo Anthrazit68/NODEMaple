@@ -13,3 +13,7 @@ savelib('NODEConcreteMaterial', target):
 $include "Concrete/NODEConcreteEN1992.mm"
 savelib('NODEConcreteEN1992', target):
 
+
+# build stamp (library, Maple version, Git commit) - see build/BuildStamp.mpl
+buildlib := "Concrete":
+$include "build/BuildStamp.mpl"
