@@ -756,6 +756,11 @@ calculate_F_axR := proc()
 		R_axk_n_head := 0;
 		k_ef := 1;		# reduction factor for connection
 
+		# the axial capacity of a bolt comes from its washer: without one
+		# washer_N_axk is unassigned and the unit conversion below fails
+		if not assigned(fastenervalues["washer_N_axk"]) then
+			error "a bolt needs a washer (washerProducer / washerProduct): its axial capacity comes from the washer";
+		end if;
 		R_headk := washer_N_axk * k_rho[n_head];
 		F_axRk := evalf(min(f_tensk, R_headk))
 		
@@ -923,10 +928,14 @@ GetFastenervalues := proc()
 
 		if assigned(fastener["boltgrade"]) then			# boltgrade is just assigned if chosen bolttype opens up for this, otherwise undefined
 			boltgrade := fastener["boltgrade"];		# "4.6", "8.8"
-			f_uk := NODEBolts:-f_ub[boltgrade];
+			f_uk := NODESteelbolts:-f_ub[boltgrade];
 			fastenervalues["f_uk"] := f_uk			# [N/mm^2]
 		else
 			f_uk := fastenervalues["f_uk"];			# [N/mm^2]
+			# ISO 4014 bolts have no strength in the fastener database: it comes from the bolt grade
+			if fastener["chosenFastener"] = "Bolt" and evalb(convert(f_uk, 'unit_free') = 0) then
+				error "the %1 bolt needs a bolt grade (boltgrade, e.g. \"8.8\"): the fastener database holds no strength for it", fastener["fastenerProducer"];
+			end if;
 #		else
 #			f_uk := 0;
 #			Alert("GetFastenervalues: fastener f_uk not defined", warnings, 3)
@@ -960,7 +969,7 @@ GetFastenervalues := proc()
 	if fastenervalues["f_tensk"] = 0 then
 
 		if assigned(fastener["boltgrade"]) then			# boltgrade is just assigned if chosen bolttype opens up for this, otherwise undefined
-			f_tensk := NODEBolts:-F_tRk(cat("M", round(d_)), fastener["boltgrade"]);		# "M12", "5.6"
+			f_tensk := NODESteelbolts:-F_tRk(cat("M", round(d_)), fastener["boltgrade"]);		# "M12", "5.6"
 		else			
 			f_tensk := 0;			
 		end if;
