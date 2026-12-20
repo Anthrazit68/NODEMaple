@@ -25,9 +25,12 @@
 #    is "Steel" is a steel plate, e.g. NTNU C4 (Timber outside, Steel inside).
 # Inputs:
 #   MaterialStandard : material standard, e.g. "Glued laminated timber"; steel
-#                      plate: steel standard, e.g. "NS-EN 10025-2" (list of 2)
+#                      plate: steel standard, e.g. "NS-EN 10025-2" (list of 2);
+#                      optional when the steel grade carries its standard
+#                      ("S 355@NS-EN 10025-2"), not used for timber
 #   Grade            : strength class, e.g. "C24" | "GL 32c"; steel plate: steel
-#                      grade, e.g. "S 355" (list of 2)
+#                      grade, e.g. "S 355", or "S 355@NS-EN 10025-2" as the
+#                      MaterialDefinitions value lists give it (list of 2)
 #   SubClass         : steel thickness class "0 - 40 mm" | "40 - 80 mm"; steel
 #                      plate only, ignored for timber; optional, empty = from the
 #                      plate thickness (Width) (list; one value is enough)
@@ -64,7 +67,19 @@ def TimberConnectionMember(MaterialStandard, Grade, SubClass,
         if len(v) != 2:
             _fail("TimberConnectionMember: %s needs exactly 2 values (one per member)" % name)
         return v
-    std, grd = two(MaterialStandard, "MaterialStandard"), two(Grade, "Grade")
+    std = two(MaterialStandard, "MaterialStandard", "")
+    grd = two(Grade, "Grade")
+    # "grade@standard" from the MaterialDefinitions value lists (steel grades
+    # carry their standard, as one grade exists in several standards)
+    for i in range(2):
+        g = str(grd[i]).strip()
+        if "@" in g:
+            g, code = [s.strip() for s in g.split("@", 1)]
+            s = "" if std[i] is None else str(std[i]).strip()
+            if s and s != code:
+                _fail("TimberConnectionMember: Grade %r belongs to standard %r, not "
+                      "MaterialStandard %r (member %d)" % (grd[i], code, s, i + 1))
+            std[i], grd[i] = code, g
     gd, w, h = two(GrainDirection, "GrainDirection"), two(Width, "Width"), two(Height, "Height")
     ll, lr = two(LengthLeft, "LengthLeft"), two(LengthRight, "LengthRight")
     cl, cr = two(CutLeft, "CutLeft", "cut rect."), two(CutRight, "CutRight", "cut rect.")
