@@ -45,6 +45,10 @@
 #   REC|summary|governingdescription|<text>
 #   REC|summary|etamax|<eta>          REC|summary|governingloadcase|<lc>
 #   REC|summary|governingcode|<code>  REC|summary|failed|<n>
+#   REC|info|<key>|<text>             information of the last calculated
+#                                     loadcase, e.g. buildup (layer
+#                                     build-up and total thickness of a
+#                                     Section 8 connection)
 #   ERR|<message>                     DBG|<anything>
 #
 # Governing check of a loadcase: highest eta; on equal etas the
@@ -433,6 +437,11 @@ NODEBridge := module()
 
 		if maxlc <> "" then
 			WhateverYouNeed["calculations"]["activesettings"]["activeloadcase"] := maxlc;
+		end if;
+		# loadcase-independent information the calculation stored
+		if type(WhateverYouNeed["calculatedvalues"], table)
+		   and assigned(WhateverYouNeed["calculatedvalues"]["connectionBuildup"]) then
+			printf("REC|info|buildup|%s\n", WhateverYouNeed["calculatedvalues"]["connectionBuildup"]);
 		end if;
 		printf("REC|summary|etamax|%a\n", overallmax);
 		printf("REC|summary|governingloadcase|%s\n", maxlc);

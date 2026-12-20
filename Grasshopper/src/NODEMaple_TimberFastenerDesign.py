@@ -63,7 +63,8 @@
 #   fastener            : fastener, from TimberFastenerInput
 #   washer              : washer, from TimberFastenerWasher; required for
 #                         bolts (their axial capacity comes from the washer,
-#                         as in the sheet), optional for screws
+#                         as in the sheet), optional for screws; ignored
+#                         with a warning for dowels and nails
 #   shearconn           : shear connector, from TimberShearConnector; optional
 #   patterns            : patterns, from TimberFastenerPattern (list)
 #   loads               : loadcases, from TimberConnectionLoads (list)
@@ -96,6 +97,9 @@
 #   saved               : True if the XML file was written to xml_path
 #                         (always False when write_file=False)
 #   error               : first error message of the run, or None
+#   buildup             : shear planes, layer build-up and total thickness of
+#                         the connection, as in the sheet, e.g. "14 shearplanes:
+#                         2*40mm timber + ... = 569.0mm" (None in a dry run)
 #   versions            : Maple version and installation, then one line
 #                         per NODEMaple library: build time, Maple used
 #                         to build, Git commit, workbook loaded
@@ -112,6 +116,13 @@ def _fail(msg):
     import Grasshopper as gh
     ghenv.Component.AddRuntimeMessage(gh.Kernel.GH_RuntimeMessageLevel.Error, msg)
     raise ValueError(msg)
+
+
+def _warn(msg):
+    """Orange runtime message; the calculation goes on."""
+    if "ghenv" in globals():
+        import Grasshopper as gh
+        ghenv.Component.AddRuntimeMessage(gh.Kernel.GH_RuntimeMessageLevel.Warning, msg)
 
 
 def _xa(v):
@@ -135,16 +146,54 @@ def _attrs(d):
     return " ".join("%s = '%s'" % (k, _xa(v)) for k, v in d.items())
 
 
+# steel thickness classes of the steel catalogue (NODESteelEN1993), plate
+# thickness range in mm (lower bound exclusive, upper bound inclusive)
+STEEL_THICKNESS = {"0 - 40 mm": (0.0, 40.0), "40 - 80 mm": (40.0, 80.0)}
+
+
+def _steel_material(m):
+    """Steel plate member -> "standard / grade / thickness class"; the class
+    follows from the plate thickness (Width) when SubClass is empty."""
+    t = float(m["width"])
+    sub = (m.get("subclass") or "").strip()
+    if not sub:
+        sub = next((k for k, (lo, hi) in STEEL_THICKNESS.items() if lo < t <= hi), None)
+        if sub is None:
+            _fail("Steel plate thickness %s mm is outside the steel thickness "
+                  "classes (0 - 80 mm)." % _num(t))
+    elif sub not in STEEL_THICKNESS:
+        _fail("SubClass %r of the steel member is not a steel thickness class (%s)."
+              % (sub, ", ".join(STEEL_THICKNESS)))
+    else:
+        lo, hi = STEEL_THICKNESS[sub]
+        if not lo < t <= hi:
+            _fail("SubClass %r does not match the steel plate thickness %s mm."
+                  % (sub, _num(t)))
+    return "%s / %s / %s" % (m["standard"], m["grade"], sub)
+
+
 def fastener_xml(conn, env, members, fastener, washer, shearconn,
                  patterns, loads, netsection, active_pattern=1,
                  na_de_814=True, position=("GH", "Grasshopper fastener design"),
                  project=("", "", "")):
     """Plain Grasshopper values -> NODEMaple XML text (Section 8)."""
-    if any(m["standard"] == "NS-EN 10025-2" for m in members) or \
-            "Steel" in (conn["material1"], conn["material2"]):
-        _fail("Steel members are not supported by the Grasshopper fastener "
-              "path yet (no validated steel example) - use the Maple sheet "
-              "or an XML export with the XML runner.")
+    # steel member: the one whose connection material is "Steel" (1 = outside,
+    # 2 = inside); it goes to the sheet's "steel" fields, as in the sheet
+    steel = [k for k in ("1", "2") if conn["material" + k] == "Steel"]
+    if len(steel) == 2:
+        _fail("Steel - steel connections are not covered by EN 1995 Section 8: "
+              "at least one member must be timber.")
+    steel = steel[0] if steel else None
+    for m in members:
+        k = str(m["index"])
+        is_steel_std = str(m["standard"]).startswith("NS-EN 10")
+        if k == steel and not is_steel_std:
+            _fail("Member %s is steel (connection material %s), but its "
+                  "MaterialStandard %r is not a steel standard such as "
+                  "\"NS-EN 10025-2\"." % (k, k, m["standard"]))
+        if k != steel and is_steel_std:
+            _fail("Member %s has the steel standard %r, but connection material "
+                  "%s is \"Timber\"." % (k, m["standard"], k))
     if not loads:
         _fail("No loadcases connected.")
     if not patterns:
@@ -173,6 +222,11 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
     bout1 = conn.get("bout1")
     for m in members:
         k = str(m["index"])
+        if k == steel:                          # steel plate: steel catalogue
+            act["activematerialsteel"] = _steel_material(m)
+            act["activesectionsteel"] = "Rectangular / %sx%s" % (_num(m["width"]),
+                                                                 _num(m["height"]))
+            continue
         act["activematerial" + k] = "%s / Service class %s / %s" % (m["grade"], sc, ldc)
         wtxt = _num(m["width"])
         if k == "1" and bout1:
@@ -196,8 +250,16 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
          "connection1": conn["material1"], "connection2": conn["material2"],
          "connectionInsideLayers": str(int(conn["inside_layers"])),
          "connectionInsideTolerance": _unit(conn.get("layer_tolerance") or 0, "mm")}
+    for k in ("angleleft", "angleright", "cutleft", "cutright", "lengthleft",
+              "lengthright", "graindirection"):
+        c[k + "steel"] = "false"
     for m in members:
         k = str(m["index"])
+        if k == steel:                          # the member's own fields stay undefined
+            for f_ in ("angleleft", "angleright", "cutleft", "cutright", "lengthleft",
+                       "lengthright", "graindirection"):
+                c[f_ + k] = "false"
+            k = "steel"
         c["cutleft" + k], c["cutright" + k] = m["cut_left"], m["cut_right"]
         # a "cut profile" end has no angle: written as undefined, as the sheet does
         c["angleleft" + k] = "false" if m["cut_left"] == "cut profile" else _unit(m["angle_left"], "arcdeg")
@@ -206,9 +268,6 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
         c["lengthright" + k] = _unit(m["length_right"], "mm")
         # grain direction in degrees WITH unit: a plain number is read as radians
         c["graindirection" + k] = _unit(m["grain_direction"], "arcdeg")
-    for k in ("angleleft", "angleright", "cutleft", "cutright", "lengthleft",
-              "lengthright", "graindirection"):
-        c[k + "steel"] = "false"
 
     f = {"chosenFastener": fastener["type"],
          "calculateAsNail": "true" if fastener["calculate_as_nail"] else "false",
@@ -297,7 +356,8 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
 def parse_bridge_output(raw):
     """REC/ERR lines of NODEBridge:-RunLoadcases -> plain Python values."""
     lc_max, lc_eta, lc_code, order = {}, {}, {}, []
-    summary = {"etamax": None, "governingloadcase": "", "governingcode": ""}
+    summary = {"etamax": None, "governingloadcase": "", "governingcode": "",
+               "buildup": None}
     err = None
     for line in raw.splitlines():
         s = line.strip(); parts = s.split("|")
@@ -320,6 +380,8 @@ def parse_bridge_output(raw):
                 summary[parts[2]] = float(parts[3]) if parts[2] == "etamax" else parts[3]
             except ValueError:
                 pass
+        elif s.startswith("REC|info|buildup|") and len(parts) >= 4:
+            summary["buildup"] = "|".join(parts[3:])
         elif s.startswith("ERR|") and err is None:
             err = s[4:]
     if err is None and summary["etamax"] is None:
@@ -479,7 +541,10 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
     if members is None or len(list(members)) != 2:
         _fail("Runner needs exactly 2 member objects.")
     if washer is not None and fastener["type"] not in ("Bolt", "Screw"):
-        _fail("Washer addon requires a bolt or screw fastener.")
+        # as in the sheet, where the washer fields are disabled for these
+        _warn("Washer ignored: a %s takes no washer (bolts and screws only)."
+              % fastener["type"].lower())
+        washer = None
     if washer is None and fastener["type"] == "Bolt":
         _fail("A bolt needs a washer - connect TimberFastenerWasher (the bolt's "
               "axial capacity comes from the washer, as in the Maple sheet).")
@@ -503,7 +568,7 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
             versions = version_lines(None, _maple_root(maple_version))
         except Exception as e:
             versions = ["Maple: %s" % e]
-        return [names] + trees + [None, "", "", False, None, versions,
+        return [names] + trees + [None, "", "", False, None, None, versions,
                                   "\n".join(versions) + "\n\n"
                                   "DRY RUN (run=False): inputs accepted, nothing sent to Maple\n\n" + xml]
 
@@ -554,16 +619,18 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
         trees[3].AddRange([lc_code.get(name, "")], GH_Path(i))
     versions = version_lines(raw, _maple_root(maple_version))
     debug = "\n".join(versions) + "\n\n" + ("loadcases: %s\nxml_path : %s (write_file=%s, saved=%s)\n"
-             "%d loadcase(s) calculated\n\n" % (", ".join(names), xml_path or "<none>",
-                                                write_file, saved, len(lc_max))) + raw
+             "%d loadcase(s) calculated\nbuildup  : %s\n\n"
+             % (", ".join(names), xml_path or "<none>", write_file, saved,
+                len(lc_max), summary["buildup"] or "-")) + raw
     return [names] + trees + [summary["etamax"], summary["governingloadcase"],
-                              summary["governingcode"], saved, err, versions, debug]
+                              summary["governingcode"], saved, err, summary["buildup"],
+                              versions, debug]
 
 
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
     (loadcase_list, eta_tree, check_tree, etamax_tree, code_tree, eta_max,
-     governing_loadcase, governing_code, saved, error, versions, debug) = TimberFastenerDesign(
+     governing_loadcase, governing_code, saved, error, buildup, versions, debug) = TimberFastenerDesign(
         project, conn, members, service_class, load_duration, fastener, washer, shearconn, patterns, loads,
         netsection, active_pattern, calculate_814_NA_DE, xml_path, write_file, run,
         maple_version)

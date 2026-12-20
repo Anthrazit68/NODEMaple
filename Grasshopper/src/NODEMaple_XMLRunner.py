@@ -329,6 +329,7 @@ else:
     lc_max, lc_eta, lc_code = {}, {}, {}
     tpl_order = []
     summary_max, gov_lc, gov_code, err = None, "", "", None
+    buildup = None
 
     for line in raw.splitlines():
         s = line.strip()
@@ -357,6 +358,8 @@ else:
             gov_lc = parts[3]
         elif s.startswith("REC|summary|governingcode|") and len(parts) == 4:
             gov_code = parts[3]
+        elif s.startswith("REC|info|buildup|") and len(parts) >= 4:
+            buildup = "|".join(parts[3:])
         elif s.startswith("ERR|") and err is None:
             err = s[len("ERR|"):]
 
@@ -400,4 +403,6 @@ else:
              "parsed %d loadcase results, %d check records\n"
              % (template_xml, calctype, ", ".join(loadcase_list),
                 len(lc_max), sum(len(v) for v in lc_eta.values())))
+    if buildup:                                  # Section 8: layers and total thickness
+        debug += "buildup  : %s\n" % buildup
     debug += "\n" + raw
