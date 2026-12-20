@@ -180,6 +180,7 @@ calculate_t_total := proc()
 		plural := "s"
 	end if;
 	dummy := cat(WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"], " shearplane", plural, ": ",SubstituteAll(dummy, "1x", ""), " = ",convert(t_total, 'unit_free'), "mm");		# trenger ikke 1x
+	WhateverYouNeed["calculatedvalues"]["connectionBuildup"] := convert(dummy, string);	# also for headless runs (NODEBridge REC|info|buildup)
 	if NODEPresentation:-GuiActive() then
     	SetProperty("TextArea_ConnectionBuildup", 'value', convert(dummy, string));
 	end if;

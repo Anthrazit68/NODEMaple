@@ -21,14 +21,20 @@
 # 3. TimberConnectionMember  (block: Material and section data of the
 #    two connection members)
 #    EXACTLY two members, one value per member in each list (1 = outside,
-#    2 = inside). Timber/timber only: steel members are not yet supported by
-#    the Grasshopper path (no validated steel example yet).
+#    2 = inside). A member whose connection material (TimberConnectionDefinition)
+#    is "Steel" is a steel plate, e.g. NTNU C4 (Timber outside, Steel inside).
 # Inputs:
-#   MaterialStandard : material standard, e.g. "Solid timber" | "Glulam" (list of 2)
-#   Grade            : strength class, e.g. "C24" | "GL 32c" (list of 2)
-#   SubClass         : steel subclass; steel members only, may stay unconnected (list)
-#   GrainDirection   : grain direction of the member [deg] (list of 2)
-#   Width            : member width (thickness across the connection) [mm] (list of 2)
+#   MaterialStandard : material standard, e.g. "Glued laminated timber"; steel
+#                      plate: steel standard, e.g. "NS-EN 10025-2" (list of 2)
+#   Grade            : strength class, e.g. "C24" | "GL 32c"; steel plate: steel
+#                      grade, e.g. "S 355" (list of 2)
+#   SubClass         : steel thickness class "0 - 40 mm" | "40 - 80 mm"; steel
+#                      plate only, ignored for timber; optional, empty = from the
+#                      plate thickness (Width) (list; one value is enough)
+#   GrainDirection   : grain direction of the member [deg]; not used for a steel
+#                      plate (list of 2)
+#   Width            : member width (thickness across the connection) [mm];
+#                      steel plate: plate thickness (list of 2)
 #   Height           : member height [mm] (list of 2)
 #   LengthLeft       : member length left of the connection centre [mm] (list of 2);
 #                      defines the member outline and so the end distances
@@ -63,7 +69,11 @@ def TimberConnectionMember(MaterialStandard, Grade, SubClass,
     ll, lr = two(LengthLeft, "LengthLeft"), two(LengthRight, "LengthRight")
     cl, cr = two(CutLeft, "CutLeft", "cut rect."), two(CutRight, "CutRight", "cut rect.")
     al, ar = two(AngleLeft, "AngleLeft", 90.0), two(AngleRight, "AngleRight", 90.0)
-    subs = list(SubClass or []) + [None, None]     # pad: steel subclass optional
+    # steel thickness class: optional; one value applies to both members
+    # (timber ignores it), so it need not sit at the steel member's position
+    subs = [None if s is None or not str(s).strip() else str(s).strip()
+            for s in (SubClass or [])]
+    subs = subs * 2 if len(subs) == 1 else subs + [None, None]
     members = []
     for i in range(2):
         members.append({
