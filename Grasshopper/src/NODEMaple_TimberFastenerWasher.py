@@ -18,7 +18,8 @@
 # outputs as listed below; inputs marked "list" need List Access.
 
 # ----------------------------------------------------------------------------
-# 4a. TimberFastenerWasher  (OPTIONAL addon - do not wire if unused)
+# 4a. TimberFastenerWasher  (required for bolts - their axial capacity comes
+#     from the washer, as in the Maple sheet; optional for screws)
 # Inputs:
 #   WasherProducer  : washer producer, e.g. "ROTHOBLAAS"
 #   WasherProduct   : washer product, e.g. "ULS DIN 1052" | "HUS" | "HBS"

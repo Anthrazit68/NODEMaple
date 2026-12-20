@@ -61,7 +61,9 @@
 #   load_duration       : load duration class "Permanent" ... "Instantaneous",
 #                         for both members (value list from NODEMaple_TimberClasses)
 #   fastener            : fastener, from TimberFastenerInput
-#   washer              : washer, from TimberFastenerWasher; optional
+#   washer              : washer, from TimberFastenerWasher; required for
+#                         bolts (their axial capacity comes from the washer,
+#                         as in the sheet), optional for screws
 #   shearconn           : shear connector, from TimberShearConnector; optional
 #   patterns            : patterns, from TimberFastenerPattern (list)
 #   loads               : loadcases, from TimberConnectionLoads (list)
@@ -228,7 +230,8 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
          "SharpMetalStripes": "false", "SharpMetalLength": "0", "SplitRingtype": "false",
          "SplitRingdc": "false", "ToothedPlatesides": "false", "ToothedPlatetype": "false",
          "ToothedPlatedc": "false"}
-    if fastener.get("bolt_grade") and fastener["type"] == "Bolt":
+    # as the sheet: the bolt grade box is enabled for ISO 4014 bolts only
+    if fastener["type"] == "Bolt" and fastener["producer"] == "ISO 4014":
         f["boltgrade"] = fastener["bolt_grade"]
     if washer:
         f.update({"washerProducer": washer["producer"], "washerProduct": washer["product"],
@@ -477,6 +480,14 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
         _fail("Runner needs exactly 2 member objects.")
     if washer is not None and fastener["type"] not in ("Bolt", "Screw"):
         _fail("Washer addon requires a bolt or screw fastener.")
+    if washer is None and fastener["type"] == "Bolt":
+        _fail("A bolt needs a washer - connect TimberFastenerWasher (the bolt's "
+              "axial capacity comes from the washer, as in the Maple sheet).")
+    if (fastener["type"] == "Bolt" and fastener["producer"] == "ISO 4014"
+            and not fastener.get("bolt_grade")):
+        _fail("An ISO 4014 bolt needs a bolt grade - connect BoltGrade of "
+              "TimberFastenerInput, e.g. \"8.8\" (list: BoltGradeDefinitions). "
+              "The fastener database holds no strength for these bolts.")
     if run and write_file and not xml_path:
         _fail("xml_path missing (required because write_file=True)")
     loads = list(loads)

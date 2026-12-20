@@ -24,7 +24,9 @@
 #   CalculateAsNail           : calculate the fastener as a nail (bool)
 #   Shape                     : nail shape; nails only, ignored otherwise; optional
 #   Surface                   : nail surface; nails only, ignored otherwise; optional
-#   BoltGrade                 : bolt grade; bolts only, ignored otherwise; optional
+#   BoltGrade                 : bolt grade, e.g. "8.8" (list: BoltGradeDefinitions);
+#                               required for ISO 4014 bolts (their strength comes
+#                               from the grade), ignored otherwise; optional
 #   Producer                  : fastener producer, as in the catalogue
 #   Product                   : fastener product, as in the catalogue; the
 #                               "producer@product" text of the fastener value
