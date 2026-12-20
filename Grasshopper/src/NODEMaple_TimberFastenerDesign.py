@@ -241,8 +241,10 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
                     "F_vGk": "false", "F_vQk": "false", "F_vd": _unit(lc["F_vd"], "kN"),
                     "M_yGk": "false", "M_yQk": "false", "M_yd": _unit(lc["M_yd"], "kN*m"),
                     "f_814": _num(lc["f_814"]),
-                    "loadcenter_x": _num(lc["center_x"]),
-                    "loadcenter_y": _num(lc["center_y"])})
+                    # with unit, as the sheet writes it: Maple adds the load
+                    # centre to coordinates in mm (a plain -610 fails)
+                    "loadcenter_x": _unit(lc["center_x"], "mm"),
+                    "loadcenter_y": _unit(lc["center_y"], "mm")})
 
     c = {"bout1": _unit(bout1, "mm") if bout1 else "false",
          "Anet_pargrain1": sheet[netsection["check_part1"]],
