@@ -75,7 +75,9 @@ calculate_F_vR := proc(alpha::table)
 			t_eff["1o"] := bout1
 		end if;	
 			
-		if shearplanes = 1 or fastenervalues["SingleShearplane"] = true or OutsideLayerDifferent then
+		# more than 2 shear planes: the outer shear planes use these modes too
+		# (F_vRkfin below), also when all lamellas have the same thickness
+		if shearplanes = 1 or fastenervalues["SingleShearplane"] = true or OutsideLayerDifferent or shearplanes > 2 then
 		
 			F_vRk["a"] := evalf(f_hk["1"] * t_eff["1o"] * d);
 		
