@@ -153,7 +153,7 @@ STEEL_THICKNESS = {"0 - 40 mm": (0.0, 40.0), "40 - 80 mm": (40.0, 80.0)}
 
 def _steel_material(m):
     """Steel plate member -> "standard / grade / thickness class"; the class
-    follows from the plate thickness (Width) when SubClass is empty."""
+    follows from the plate thickness (width) when sub_class is empty."""
     t = float(m["width"])
     sub = (m.get("subclass") or "").strip()
     if not sub:
@@ -162,12 +162,12 @@ def _steel_material(m):
             _fail("Steel plate thickness %s mm is outside the steel thickness "
                   "classes (0 - 80 mm)." % _num(t))
     elif sub not in STEEL_THICKNESS:
-        _fail("SubClass %r of the steel member is not a steel thickness class (%s)."
+        _fail("sub_class %r of the steel member is not a steel thickness class (%s)."
               % (sub, ", ".join(STEEL_THICKNESS)))
     else:
         lo, hi = STEEL_THICKNESS[sub]
         if not lo < t <= hi:
-            _fail("SubClass %r does not match the steel plate thickness %s mm."
+            _fail("sub_class %r does not match the steel plate thickness %s mm."
                   % (sub, _num(t)))
     return "%s / %s / %s" % (m["standard"], m["grade"], sub)
 
@@ -189,7 +189,7 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
         is_steel_std = str(m["standard"]).startswith("NS-EN 10")
         if k == steel and not is_steel_std:
             _fail("Member %s is steel (connection material %s), but its "
-                  "MaterialStandard %r is not a steel standard such as "
+                  "material_standard %r is not a steel standard such as "
                   "\"NS-EN 10025-2\"." % (k, k, m["standard"]))
         if k != steel and is_steel_std:
             _fail("Member %s has the steel standard %r, but connection material "
@@ -552,13 +552,19 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
               "axial capacity comes from the washer, as in the Maple sheet).")
     if (fastener["type"] == "Bolt" and fastener["producer"] == "ISO 4014"
             and not fastener.get("bolt_grade")):
-        _fail("An ISO 4014 bolt needs a bolt grade - connect BoltGrade of "
+        _fail("An ISO 4014 bolt needs a bolt grade - connect bolt_grade of "
               "TimberFastenerInput, e.g. \"8.8\" (list: BoltGradeDefinitions). "
               "The fastener database holds no strength for these bolts.")
     if run and write_file and not xml_path:
         _fail("xml_path missing (required because write_file=True)")
     loads = list(loads)
     members = list(members)
+    seen = set()
+    for lc in loads:                                   # a repeated name would overwrite
+        if lc["name"] in seen:                         # the other loadcase in Maple
+            _fail("Loadcase name %r is used more than once - give each "
+                  "TimberConnectionLoads its own loadcase_name." % lc["name"])
+        seen.add(lc["name"])
     xml = fastener_xml(conn, env, members, fastener, washer, shearconn,
                        list(patterns), loads, netsection,
                        active_pattern, calculate_814_NA_DE,

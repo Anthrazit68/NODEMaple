@@ -20,16 +20,17 @@
 # ----------------------------------------------------------------------------
 # 1. TimberConnectionDefinition  (block: Connection)
 # Inputs:
-#   Material1Outside      : material of the outer member(s): "Timber" | "Steel"
-#   Material2Inside       : material of the inner member: "Timber" | "Steel"
-#   InsideLayers          : number of inner layers, >= 0 (0 = one shear plane,
-#                           1 = one inner member, e.g. 13 for slotted-in plates);
-#                           optional, default 0
-#   LayerTolerance        : tolerance between the layers [mm]; optional, default 0
-#   OuterLamellaThickness : thickness of the outermost lamella in multi-part
-#                           connections [mm]; optional, unset = uniform outer members
+#   material1_outside       : material of the outer member(s): "Timber" | "Steel"
+#   material2_inside        : material of the inner member: "Timber" | "Steel"
+#   inside_layers           : number of inner layers, >= 0 (0 = one shear plane,
+#                             1 = one inner member, e.g. 13 for slotted-in plates);
+#                             optional, default 0
+#   layer_tolerance         : tolerance between the layers [mm]; optional, default 0
+#   outer_lamella_thickness : thickness of the outermost lamella in multi-part
+#                             connections [mm]; optional, empty = uniform outer
+#                             members
 # Output:
-#   conn                  : connection (JSON text)
+#   conn                    : connection (JSON text)
 # ----------------------------------------------------------------------------
 def _fail(msg):
     import Grasshopper as gh
@@ -37,34 +38,36 @@ def _fail(msg):
     raise ValueError(msg)
 
 
-def TimberConnectionDefinition(Material1Outside, Material2Inside,
-                               InsideLayers=0, LayerTolerance=0.0,
-                               OuterLamellaThickness=None):
-    # unconnected inputs arrive as None
-    InsideLayers = 0 if InsideLayers is None else InsideLayers
-    LayerTolerance = 0.0 if LayerTolerance is None else LayerTolerance
-    if Material1Outside not in ("Timber", "Steel"):
-        _fail("Material1Outside must be Timber or Steel, got %r" % Material1Outside)
-    if Material2Inside not in ("Timber", "Steel"):
-        _fail("Material2Inside must be Timber or Steel, got %r" % Material2Inside)
-    if int(InsideLayers) < 0:
-        _fail("InsideLayers must be >= 0, got %r" % InsideLayers)
+def TimberConnectionDefinition(material1_outside, material2_inside,
+                               inside_layers=None, layer_tolerance=None,
+                               outer_lamella_thickness=None):
+    for name, v in (("material1_outside", material1_outside),
+                    ("material2_inside", material2_inside)):
+        if v is None or not str(v).strip():
+            _fail("%s is required" % name)
+        if v not in ("Timber", "Steel"):
+            _fail("%s must be Timber or Steel, got %r" % (name, v))
+    # unconnected optional inputs arrive as None
+    inside_layers = 0 if inside_layers is None else inside_layers
+    layer_tolerance = 0.0 if layer_tolerance is None else layer_tolerance
+    if int(inside_layers) < 0:
+        _fail("inside_layers must be >= 0, got %r" % inside_layers)
     # bout1: outermost lamella thickness in multi-part connections.
     # None => 'false' (uniform outer members, as in C1/C2/C3/C5).
     return {
         "_type": "connection",
-        "material1": Material1Outside,
-        "material2": Material2Inside,
-        "inside_layers": int(InsideLayers),
-        "layer_tolerance": float(LayerTolerance),                       # mm
-        "bout1": float(OuterLamellaThickness) if OuterLamellaThickness is not None else None,  # mm
+        "material1": material1_outside,
+        "material2": material2_inside,
+        "inside_layers": int(inside_layers),
+        "layer_tolerance": float(layer_tolerance),                       # mm
+        "bout1": float(outer_lamella_thickness) if outer_lamella_thickness is not None else None,  # mm
     }
 
 
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
-    conn = TimberConnectionDefinition(Material1Outside, Material2Inside, InsideLayers,
-                                      LayerTolerance, OuterLamellaThickness)
+    conn = TimberConnectionDefinition(material1_outside, material2_inside, inside_layers,
+                                      layer_tolerance, outer_lamella_thickness)
     # JSON text: Grasshopper would show a Python dict as its keys only
     import json
     conn = json.dumps(conn)

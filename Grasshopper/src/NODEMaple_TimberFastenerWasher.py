@@ -20,13 +20,15 @@
 # ----------------------------------------------------------------------------
 # 4a. TimberFastenerWasher  (required for bolts - their axial capacity comes
 #     from the washer, as in the Maple sheet; optional for screws)
+#     With washer_producer and washer_product both unconnected the component
+#     gives no washer, so it can stay on the canvas unused.
 # Inputs:
-#   WasherProducer  : washer producer, e.g. "ROTHOBLAAS"
-#   WasherProduct   : washer product, e.g. "ULS DIN 1052" | "HUS" | "HBS"
-#   ScrewWithWasher : screw used with a washer (bool)
+#   washer_producer   : washer producer, e.g. "ROTHOBLAAS"
+#                       (list: TimberWasherDefinitions)
+#   washer_product    : washer product, e.g. "ULS DIN 1052" | "HUS" | "HBS"
+#   screw_with_washer : screw used with a washer (bool); optional, default False
 # Output:
-#   washer          : washer (JSON text); nothing when no washer input is
-#                     connected, so the component can stay on the canvas unused
+#   washer            : washer (JSON text); nothing when no washer is given
 # ----------------------------------------------------------------------------
 def _fail(msg):
     import Grasshopper as gh
@@ -34,22 +36,27 @@ def _fail(msg):
     raise ValueError(msg)
 
 
-def TimberFastenerWasher(WasherProducer, WasherProduct, ScrewWithWasher):
-    if WasherProducer is None and WasherProduct is None:
+def TimberFastenerWasher(washer_producer, washer_product, screw_with_washer=None):
+    def _text(v):                          # unconnected -> None, not "None"
+        s = "" if v is None else str(v).strip()
+        return s or None
+    producer, product = _text(washer_producer), _text(washer_product)
+    if producer is None and product is None:
         return None                        # nothing connected: no washer
-    if WasherProducer is None or WasherProduct is None:
-        _fail("WasherProducer and WasherProduct are both required")
+    for name, v in (("washer_producer", producer), ("washer_product", product)):
+        if v is None:
+            _fail("%s is required when a washer is given" % name)
     return {
         "_type": "washer",
-        "producer": str(WasherProducer),   # e.g. 'ROTHOBLAAS'
-        "product": str(WasherProduct),     # 'ULS DIN 1052' | 'HUS' | 'HBS'
-        "screw_with_washer": bool(ScrewWithWasher),
+        "producer": producer,              # e.g. 'ROTHOBLAAS'
+        "product": product,                # 'ULS DIN 1052' | 'HUS' | 'HBS'
+        "screw_with_washer": bool(screw_with_washer),
     }
 
 
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
-    washer = TimberFastenerWasher(WasherProducer, WasherProduct, ScrewWithWasher)
+    washer = TimberFastenerWasher(washer_producer, washer_product, screw_with_washer)
     # JSON text: Grasshopper would show a Python dict as its keys only
     import json
     washer = json.dumps(washer) if washer is not None else None
