@@ -22,8 +22,8 @@
 # Inputs:
 #   FastenerType              : "Bolt" | "Dowel" | "Nail" | "Screw"
 #   CalculateAsNail           : calculate the fastener as a nail (bool)
-#   Shape                     : nail shape; nails only, ignored otherwise; optional
-#   Surface                   : nail surface; nails only, ignored otherwise; optional
+#   NailShape                 : nail shape; nails only, ignored otherwise; optional
+#   NailSurface               : nail surface; nails only, ignored otherwise; optional
 #   BoltGrade                 : bolt grade, e.g. "8.8" (list: BoltGradeDefinitions);
 #                               required for ISO 4014 bolts (their strength comes
 #                               from the grade), ignored otherwise; optional
@@ -50,7 +50,7 @@ def _fail(msg):
     raise ValueError(msg)
 
 
-def TimberFastenerInput(FastenerType, CalculateAsNail, Shape, Surface,
+def TimberFastenerInput(FastenerType, CalculateAsNail, NailShape, NailSurface,
                              BoltGrade, Producer, Product,
                              Diameter, Length, HeadDiameter,
                              Predrilled, IgnorePredrillRequirement,
@@ -85,8 +85,8 @@ def TimberFastenerInput(FastenerType, CalculateAsNail, Shape, Surface,
         "type": FastenerType,
         "calculate_as_nail": bool(CalculateAsNail),
         # fields of other fastener types stay undefined, as in the sheet
-        "shape": _text(Shape) if is_nail else None,
-        "surface": _text(Surface) if is_nail else None,
+        "shape": _text(NailShape) if is_nail else None,
+        "surface": _text(NailSurface) if is_nail else None,
         "bolt_grade": _text(BoltGrade) if FastenerType == "Bolt" else None,
         "producer": producer,
         "product": product,
@@ -103,7 +103,7 @@ def TimberFastenerInput(FastenerType, CalculateAsNail, Shape, Surface,
 
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
-    fastener = TimberFastenerInput(FastenerType, CalculateAsNail, Shape, Surface,
+    fastener = TimberFastenerInput(FastenerType, CalculateAsNail, NailShape, NailSurface,
                                         BoltGrade, Producer, Product,
                                         Diameter, Length, HeadDiameter,
                                         Predrilled, IgnorePredrillRequirement,
