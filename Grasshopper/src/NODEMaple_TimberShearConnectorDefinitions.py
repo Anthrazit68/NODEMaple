@@ -25,31 +25,31 @@ three databases; the filtering happens here.
   Toothed-plate (NODETimberToothedPlateConnectors) sides -> type -> dc
 
 Inputs (all optional; each narrows the lists that depend on it):
-  connector_type       : "Sharp Metal" | "Split ring" | "Toothed-plate";
-                         optional, empty = details of all three
-  sharpmetal_producer  : Sharp Metal producer; optional, narrows
-                         sharpmetal_types
-  splitring_type       : split ring type; optional, narrows
-                         splitring_diameters
-  toothedplate_sides   : "1" | "2"; optional, narrows toothedplate_types
-                         and toothedplate_diameters
-  toothedplate_type    : toothed-plate type, e.g. "C1"; optional, narrows
-                         toothedplate_diameters
-  maple_version        : Maple year, e.g. "2026"; optional, empty = NODEMaple
-                         settings file, else newest Maple
+  connector_type          : "Sharp Metal" | "Split ring" | "Toothed-plate";
+                            optional, empty = details of all three
+  sharp_metal_producer    : Sharp Metal producer; optional, narrows
+                            sharp_metal_types
+  split_ring_type         : split ring type; optional, narrows
+                            split_ring_diameters
+  toothed_plate_sides     : "1" | "2"; optional, narrows toothed_plate_types
+                            and toothed_plate_diameters
+  toothed_plate_type      : toothed-plate type, e.g. "C1"; optional, narrows
+                            toothed_plate_diameters
+  maple_version           : Maple year, e.g. "2026"; optional, empty = NODEMaple
+                            settings file, else newest Maple
 
 Outputs (named after the TimberShearConnector input they feed):
-  connector_types        : the three connector types
-  sharpmetal_producers   : -> SharpMetalProducer
-  sharpmetal_types       : -> SharpMetalType
-  splitring_types        : -> SplitRingType
-  splitring_diameters    : -> SplitRingDiameter [mm]
-  toothedplate_sides_list: -> ToothedPlateSides
-  toothedplate_types     : -> ToothedPlateType
-  toothedplate_diameters : -> ToothedPlateDiameter [mm]
-  details                : one line per connector of connector_type, narrowed
-                           by the inputs above (dimensions in mm, R_v,k in kN)
-  debug                  : row counts and the raw Maple output
+  connector_types         : the three connector types
+  sharp_metal_producers   : -> sharp_metal_producer
+  sharp_metal_types       : -> sharp_metal_type
+  split_ring_types        : -> split_ring_type
+  split_ring_diameters    : -> split_ring_diameter [mm]
+  toothed_plate_sides_list: -> toothed_plate_sides
+  toothed_plate_types     : -> toothed_plate_type
+  toothed_plate_diameters : -> toothed_plate_diameter [mm]
+  details                 : one line per connector of connector_type, narrowed
+                            by the inputs above (dimensions in mm, R_v,k in kN)
+  debug                   : row counts and the raw Maple output
 """
 
 import os
@@ -175,15 +175,15 @@ def _txt(v):
     return str(v).strip() if v is not None and str(v).strip() else None
 
 
-def TimberShearConnectorDefinitions(rows, connector_type=None, sharpmetal_producer=None,
-                                    splitring_type=None, toothedplate_sides=None,
-                                    toothedplate_type=None):
+def TimberShearConnectorDefinitions(rows, connector_type=None, sharp_metal_producer=None,
+                                    split_ring_type=None, toothed_plate_sides=None,
+                                    toothed_plate_type=None):
     """Filter the connector rows; returns a dict of the outputs."""
     ctype = _txt(connector_type)
     if ctype is not None and ctype not in TYPES and ctype != "-":
         raise ValueError("connector_type must be one of %s" % ", ".join(TYPES))
-    smp, srt = _txt(sharpmetal_producer), _txt(splitring_type)
-    tps, tpt = _txt(toothedplate_sides), _txt(toothedplate_type)
+    smp, srt = _txt(sharp_metal_producer), _txt(split_ring_type)
+    tps, tpt = _txt(toothed_plate_sides), _txt(toothed_plate_type)
     if tps is not None and tps.endswith(".0"):
         tps = tps[:-2]                                   # 1.0 from a number input
 
@@ -193,13 +193,13 @@ def TimberShearConnectorDefinitions(rows, connector_type=None, sharpmetal_produc
     T2 = [r for r in T1 if tpt is None or r["type"] == tpt]
 
     o = {"connector_types": list(TYPES),
-         "sharpmetal_producers": sorted(set(r["producer"] for r in rows["S"])),
-         "sharpmetal_types": sorted(set(r["product"] for r in S)),
-         "splitring_types": sorted(set(r["type"] for r in rows["R"])),
-         "splitring_diameters": sorted(set(r["dc"] for r in R)),
-         "toothedplate_sides_list": sorted(set(r["sides"] for r in rows["T"])),
-         "toothedplate_types": sorted(set(r["type"] for r in T1), key=_natural),
-         "toothedplate_diameters": sorted(set(r["dc"] for r in T2))}
+         "sharp_metal_producers": sorted(set(r["producer"] for r in rows["S"])),
+         "sharp_metal_types": sorted(set(r["product"] for r in S)),
+         "split_ring_types": sorted(set(r["type"] for r in rows["R"])),
+         "split_ring_diameters": sorted(set(r["dc"] for r in R)),
+         "toothed_plate_sides_list": sorted(set(r["sides"] for r in rows["T"])),
+         "toothed_plate_types": sorted(set(r["type"] for r in T1), key=_natural),
+         "toothed_plate_diameters": sorted(set(r["dc"] for r in T2))}
 
     details = []
     if ctype in (None, "Sharp Metal"):
@@ -230,16 +230,16 @@ def TimberShearConnectorDefinitions(rows, connector_type=None, sharpmetal_produc
 if "ghenv" in globals():
     raw = run_maple_script(QUERY, maple_version)
     connector_rows = parse_connectors(raw)
-    _o = TimberShearConnectorDefinitions(connector_rows, connector_type, sharpmetal_producer,
-                                         splitring_type, toothedplate_sides, toothedplate_type)
+    _o = TimberShearConnectorDefinitions(connector_rows, connector_type, sharp_metal_producer,
+                                         split_ring_type, toothed_plate_sides, toothed_plate_type)
     connector_types = _o["connector_types"]
-    sharpmetal_producers = _o["sharpmetal_producers"]
-    sharpmetal_types = _o["sharpmetal_types"]
-    splitring_types = _o["splitring_types"]
-    splitring_diameters = _o["splitring_diameters"]
-    toothedplate_sides_list = _o["toothedplate_sides_list"]
-    toothedplate_types = _o["toothedplate_types"]
-    toothedplate_diameters = _o["toothedplate_diameters"]
+    sharp_metal_producers = _o["sharp_metal_producers"]
+    sharp_metal_types = _o["sharp_metal_types"]
+    split_ring_types = _o["split_ring_types"]
+    split_ring_diameters = _o["split_ring_diameters"]
+    toothed_plate_sides_list = _o["toothed_plate_sides_list"]
+    toothed_plate_types = _o["toothed_plate_types"]
+    toothed_plate_diameters = _o["toothed_plate_diameters"]
     details = _o["details"]
     debug = "rows: Sharp Metal %d, Split ring %d, Toothed-plate %d\n%s" % (
         len(connector_rows["S"]), len(connector_rows["R"]), len(connector_rows["T"]), raw)

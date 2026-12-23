@@ -22,10 +22,12 @@
 #    Anet/Inet/ratios/F_xEd/eta are RESULTS from EC5_62net, not inputs.
 #    Optional component; unconnected = tension check for both members.
 # Inputs:
-#   CheckValuePart1 : net section check of member 1: "ft,0,d" (tension) | "fc,0,d" (compression)
-#   CheckValuePart2 : net section check of member 2: "ft,0,d" (tension) | "fc,0,d" (compression)
+#   check_value_part1 : net section check of member 1: "ft,0,d" (tension) |
+#                       "fc,0,d" (compression); optional, default "ft,0,d"
+#   check_value_part2 : net section check of member 2: "ft,0,d" (tension) |
+#                       "fc,0,d" (compression); optional, default "ft,0,d"
 # Output:
-#   netsection      : net section settings (JSON text)
+#   netsection        : net section settings (JSON text)
 # ----------------------------------------------------------------------------
 def _fail(msg):
     import Grasshopper as gh
@@ -33,20 +35,21 @@ def _fail(msg):
     raise ValueError(msg)
 
 
-def TimberNetSectionCheck(CheckValuePart1="ft,0,d", CheckValuePart2="ft,0,d"):
-    CheckValuePart1 = CheckValuePart1 or "ft,0,d"   # unconnected input arrives as None
-    CheckValuePart2 = CheckValuePart2 or "ft,0,d"
-    for v in (CheckValuePart1, CheckValuePart2):
+def TimberNetSectionCheck(check_value_part1=None, check_value_part2=None):
+    check_value_part1 = check_value_part1 or "ft,0,d"   # unconnected input arrives as None
+    check_value_part2 = check_value_part2 or "ft,0,d"
+    for name, v in (("check_value_part1", check_value_part1),
+                    ("check_value_part2", check_value_part2)):
         if v not in ("ft,0,d", "fc,0,d"):
-            _fail("Check value must be 'ft,0,d' or 'fc,0,d', got %r" % v)
+            _fail("%s must be 'ft,0,d' or 'fc,0,d', got %r" % (name, v))
     return {"_type": "netsection",
-            "check_part1": CheckValuePart1,
-            "check_part2": CheckValuePart2}
+            "check_part1": check_value_part1,
+            "check_part2": check_value_part2}
 
 
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
-    netsection = TimberNetSectionCheck(CheckValuePart1, CheckValuePart2)
+    netsection = TimberNetSectionCheck(check_value_part1, check_value_part2)
     # JSON text: Grasshopper would show a Python dict as its keys only
     import json
     netsection = json.dumps(netsection)

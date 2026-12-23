@@ -19,22 +19,27 @@
 
 # ----------------------------------------------------------------------------
 # 4b. TimberShearConnector  (OPTIONAL addon - do not wire if unused)
-#    Connect only the inputs of the chosen connector type.
+#    Connect connector_type and the inputs of the chosen connector type; the
+#    inputs of the other types are ignored. Value lists for all of them come
+#    from TimberShearConnectorDefinitions.
 # Inputs:
-#   ConnectorType      : "Sharp Metal" | "Split ring" | "Toothed-plate"; optional,
-#                        unconnected or "-" = no shear connector
-#   SharpMetalType     : sharp metal product (Sharp Metal only)
-#   SharpMetalProducer : sharp metal producer (Sharp Metal only)
-#   SharpMetalStripes  : number of stripes (Sharp Metal only)
-#   SharpMetalLength   : stripe length [mm] (Sharp Metal only)
-#   SplitRingType      : split ring type (Split ring only)
-#   SplitRingDiameter  : split ring diameter dc [mm] (Split ring only)
-#   ToothedPlateSides  : one- or two-sided toothed plate (Toothed-plate only)
-#   ToothedPlateType   : toothed plate type (Toothed-plate only)
-#   ToothedPlateDiameter : toothed plate diameter dc [mm] (Toothed-plate only)
+#   connector_type         : "Sharp Metal" | "Split ring" | "Toothed-plate";
+#                            optional, empty or "-" = no shear connector
+#   sharp_metal_producer   : sharp metal producer; required for Sharp Metal
+#   sharp_metal_type       : sharp metal product; required for Sharp Metal
+#   sharp_metal_stripes    : number of stripes; required for Sharp Metal
+#   sharp_metal_length     : stripe length [mm]; required for Sharp Metal
+#   split_ring_type        : split ring type; required for Split ring
+#   split_ring_diameter    : split ring diameter dc [mm]; required for Split ring
+#   toothed_plate_sides    : one- or two-sided toothed plate; required for
+#                            Toothed-plate
+#   toothed_plate_type     : toothed plate type; required for Toothed-plate
+#   toothed_plate_diameter : toothed plate diameter dc [mm]; required for
+#                            Toothed-plate
 # Output:
-#   shearconn          : shear connector (JSON text); nothing when ConnectorType is
-#                        not connected (or "-"), so the component can stay unused
+#   shearconn              : shear connector (JSON text); nothing when
+#                            connector_type is empty or "-", so the component
+#                            can stay on the canvas unused
 # ----------------------------------------------------------------------------
 def _fail(msg):
     import Grasshopper as gh
@@ -42,37 +47,49 @@ def _fail(msg):
     raise ValueError(msg)
 
 
-def TimberShearConnector(ConnectorType,
-                         SharpMetalType=None, SharpMetalProducer=None,
-                         SharpMetalStripes=None, SharpMetalLength=None,
-                         SplitRingType=None, SplitRingDiameter=None,
-                         ToothedPlateSides=None, ToothedPlateType=None,
-                         ToothedPlateDiameter=None):
-    if ConnectorType is None or not str(ConnectorType).strip() or str(ConnectorType).strip() == "-":
+def TimberShearConnector(connector_type=None,
+                         sharp_metal_producer=None, sharp_metal_type=None,
+                         sharp_metal_stripes=None, sharp_metal_length=None,
+                         split_ring_type=None, split_ring_diameter=None,
+                         toothed_plate_sides=None, toothed_plate_type=None,
+                         toothed_plate_diameter=None):
+    ct = "" if connector_type is None else str(connector_type).strip()
+    if not ct or ct == "-":
         return None                        # nothing connected: no shear connector
-    tc = {
-        "_type": "shearconnector",
-        "connector_type": ConnectorType,
-    }
-    if ConnectorType == "Sharp Metal":
-        tc.update({"product": SharpMetalType, "producer": SharpMetalProducer,
-                   "stripes": SharpMetalStripes, "length": SharpMetalLength})      # mm
-    elif ConnectorType == "Split ring":
-        tc.update({"ring_type": SplitRingType, "dc": SplitRingDiameter})          # mm
-    elif ConnectorType == "Toothed-plate":
-        tc.update({"sides": ToothedPlateSides, "plate_type": ToothedPlateType,
-                   "dc": ToothedPlateDiameter})                                   # mm
+
+    def need(**kw):
+        for name, v in sorted(kw.items()):
+            if v is None or not str(v).strip():
+                _fail("%s is required for a %s connector" % (name, ct))
+
+    tc = {"_type": "shearconnector", "connector_type": ct}
+    if ct == "Sharp Metal":
+        need(sharp_metal_producer=sharp_metal_producer, sharp_metal_type=sharp_metal_type,
+             sharp_metal_stripes=sharp_metal_stripes, sharp_metal_length=sharp_metal_length)
+        tc.update({"product": sharp_metal_type, "producer": sharp_metal_producer,
+                   "stripes": sharp_metal_stripes, "length": sharp_metal_length})    # mm
+    elif ct == "Split ring":
+        need(split_ring_type=split_ring_type, split_ring_diameter=split_ring_diameter)
+        tc.update({"ring_type": split_ring_type, "dc": split_ring_diameter})        # mm
+    elif ct == "Toothed-plate":
+        need(toothed_plate_sides=toothed_plate_sides, toothed_plate_type=toothed_plate_type,
+             toothed_plate_diameter=toothed_plate_diameter)
+        tc.update({"sides": toothed_plate_sides, "plate_type": toothed_plate_type,
+                   "dc": toothed_plate_diameter})                                 # mm
     else:
-        _fail("ConnectorType must be Sharp Metal / Split ring / Toothed-plate")
+        _fail("connector_type must be Sharp Metal / Split ring / Toothed-plate, got %r"
+              % connector_type)
     return tc
 
 
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
-    shearconn = TimberShearConnector(ConnectorType, SharpMetalType, SharpMetalProducer,
-                                     SharpMetalStripes, SharpMetalLength,
-                                     SplitRingType, SplitRingDiameter,
-                                     ToothedPlateSides, ToothedPlateType, ToothedPlateDiameter)
+    shearconn = TimberShearConnector(connector_type,
+                                     sharp_metal_producer, sharp_metal_type,
+                                     sharp_metal_stripes, sharp_metal_length,
+                                     split_ring_type, split_ring_diameter,
+                                     toothed_plate_sides, toothed_plate_type,
+                                     toothed_plate_diameter)
     # JSON text: Grasshopper would show a Python dict as its keys only
     import json
     shearconn = json.dumps(shearconn) if shearconn is not None else None

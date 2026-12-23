@@ -17,8 +17,8 @@ NODEMaple Timber Washer Definitions
 
 Lists the washers in the NODEMaple washer database
 (NODETimberFastenersWashers, Timber library), as TimberFastenerDefinitions
-does for fasteners. The outputs feed value lists for the WasherProducer and
-WasherProduct inputs of TimberFastenerWasher. One Maple process reads the
+does for fasteners. The outputs feed value lists for the washer_producer and
+washer_product inputs of TimberFastenerWasher. One Maple process reads the
 whole database; the filtering happens here.
 
 The database is keyed by bolt diameter -> producer -> product. The washer's

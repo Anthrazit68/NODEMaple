@@ -17,7 +17,7 @@ NODEMaple Bolt Grade Definitions
 
 Lists the bolt grades in the NODEMaple bolt database (NODESteelbolts, Steel
 library), as TimberFastenerDefinitions does for fasteners. The bolt_grades
-output feeds a value list for the BoltGrade input of TimberFastenerInput,
+output feeds a value list for the bolt_grade input of TimberFastenerInput,
 which ISO 4014 bolts need, as the "bolt grade" box in the Maple sheet: the
 fastener database holds no strength for them, f_u,k comes from the grade.
 
