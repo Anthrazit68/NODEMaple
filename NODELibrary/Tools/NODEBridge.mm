@@ -45,6 +45,18 @@
 #   REC|summary|governingdescription|<text>
 #   REC|summary|etamax|<eta>          REC|summary|governingloadcase|<lc>
 #   REC|summary|governingcode|<code>  REC|summary|failed|<n>
+#   REC|dist|<lc>|<member>|<name>|<actual>|<min>|<min any angle>|<status>
+#                                     Section 8 fastener distances [mm] per
+#                                     member ("1", "2", "steel"): a1, a2,
+#                                     a3t, a3c, a4t, a4c (steel a1..a4);
+#                                     actual = smallest distance in the
+#                                     pattern (a3/a4 for both t and c), min
+#                                     = for the load angles of the loadcase,
+#                                     min any angle = force independent;
+#                                     status as the sheet colours it: ok |
+#                                     below min any angle | too small |
+#                                     not governing (a3c/a4c above
+#                                     a3t/a4t) | - (no actual value)
 #   REC|info|<key>|<text>             information of the last calculated
 #                                     loadcase, e.g. buildup (layer
 #                                     build-up and total thickness of a
@@ -69,7 +81,7 @@ NODEBridge := module()
 
 	export Session, Environment, ImportXML, SetMember, RunLoadcases, ExportXML, RunXML, Registry;
 
-	local Call, PrepareEC5_6, PrepareEC5_8, ParseCheck, GoverningCheck;
+	local Call, PrepareEC5_6, PrepareEC5_8, ParseCheck, GoverningCheck, PrintDistances;
 
 	# --------------------------------------------------------------------------
 	# Per calculation type:
@@ -349,6 +361,48 @@ NODEBridge := module()
 	end proc;
 
 
+	# Section 8 fastener distances of the calculated loadcase (REC|dist),
+	# checked as PrintMinimumdistance (EC5_8_minimumdistance) colours them
+	PrintDistances := proc(lcname)
+		local d, part, vars, j, var, vmin, vmax, mm, a, lo, hi, st, x;
+		if not type(WhateverYouNeed["calculatedvalues"], table)
+		   or not assigned(WhateverYouNeed["calculatedvalues"]["distance"]) then
+			return;
+		end if;
+		d := WhateverYouNeed["calculatedvalues"]["distance"];
+		mm := k -> `if`(assigned(d[k]), evalf(convert(d[k], 'unit_free')), undefined);
+		for part in ["1", "2", "steel"] do
+			vars := `if`(part = "steel", ["a1", "a2", "a3", "a4"], ["a1", "a2", "a3t", "a3c", "a4t", "a4c"]);
+			for j in vars do
+				var := cat(j[1..2], part);			# actual: a11, a31, a1steel
+				vmin := cat(j, "_min", part);			# a3t_min1, a1_minsteel
+				vmax := cat(j, "_min_max", part);		# a3t_min_max1
+				if not assigned(d[vmin]) and not assigned(d[vmax]) then
+					next;
+				end if;
+				a := mm(var); lo := mm(vmin); hi := mm(vmax);
+				if a = undefined or lo = undefined then
+					st := "-";
+				elif member(j, {"a3c", "a4c"}) and hi <> undefined
+				     and mm(cat(j[1..2], "t_min_max", part)) <> undefined
+				     and hi > mm(cat(j[1..2], "t_min_max", part)) then
+					st := "not governing";
+				elif part <> "steel" and hi <> undefined and round(a) >= round(hi) then
+					st := "ok";
+				elif (part = "steel" or hi = undefined) and round(a) >= round(lo) then
+					st := "ok";
+				elif round(a) >= round(lo) then
+					st := "below min any angle";
+				else
+					st := "too small";
+				end if;
+				printf("REC|dist|%s|%s|%s|%s|%s|%s|%s\n", lcname, part, j,
+					seq(`if`(x = undefined, "-", sprintf("%.1f", x)), x = [a, lo, hi]), st);
+			end do;
+		end do;
+	end proc;
+
+
 	# --------------------------------------------------------------------------
 	# Loadcase loop. names: the loadcases to run, [] = all (sorted).
 	# Returns the number of failed loadcases.
@@ -416,6 +470,7 @@ NODEBridge := module()
 						end if;
 						printf("REC|usedcode|%s|%s|%s\n", lcname, uc, ud);
 					end if;
+					PrintDistances(lcname);
 					if emax > overallmax then
 						overallmax := emax; maxlc := lcname; maxcode := code; maxuc := uc; maxud := ud;
 					end if;
