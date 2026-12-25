@@ -187,6 +187,7 @@ def mstr(s):
 SUPPORTED = (
     "NS-EN 1995-1-1, Section 6: Ultimate limit state design principles",
     "NS-EN 1995-1-1, Section 8: Fasteners",
+    "Timber beam with opening",
 )
 
 

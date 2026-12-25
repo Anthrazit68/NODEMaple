@@ -1240,7 +1240,7 @@ NODETimberGUI := module()
 
 
     # in case of calculateAllLoadcases this routine is run partly, but at the end a full calculation with the active loadcase is run in addition
-    Main_Opening := proc()
+    Main_Opening := proc(action::string := "calculation")		# action: as Main_EC5_8 (the sheet passes it, the bridge too - backlog #26)
         description "Main calculation procedure, calculates values for each force";
         local calculations, activesettings, structure, comments, chosenFastener, fastener, calculatedFastener, warnings,
             fastenervalues, eta, usedcode, checkPassed, maxindex, usedcodeDescription, openingResult, results;
@@ -1275,6 +1275,11 @@ NODETimberGUI := module()
 
         # are we running in a readin mode from XMLImport, prohibit change of section in MaterialChanged
         calculations["XMLImport"] := false;
+        # screw values from the catalogue if missing (headless runs), as Main_EC5_8 (backlog #26)
+        if structure["opening"]["reinforcement"] = "interior" then
+            InitFastenervalues(WhateverYouNeed);
+            fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
+        end if;
 
         # checkServiceclass(WhateverYouNeed);	# Annex
 

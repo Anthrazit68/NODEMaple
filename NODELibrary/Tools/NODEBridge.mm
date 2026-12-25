@@ -81,7 +81,7 @@ NODEBridge := module()
 
 	export Session, Environment, ImportXML, SetMember, RunLoadcases, ExportXML, RunXML, Registry;
 
-	local Call, PrepareEC5_6, PrepareEC5_8, ParseCheck, GoverningCheck, PrintDistances;
+	local Call, PrepareEC5_6, PrepareEC5_8, PrepareOpening, ParseCheck, GoverningCheck, PrintDistances;
 
 	# --------------------------------------------------------------------------
 	# Per calculation type:
@@ -108,6 +108,15 @@ NODEBridge := module()
 			"init" = "NODETimberGUI:-InitSpecific_EC5_8",
 			"prepare" = 'PrepareEC5_8',
 			"main" = "NODETimberGUI:-Main_EC5_8",
+			"action" = "calculation",
+			"batch" = false,
+			"material" = "timber"
+		]),
+		# backlog #26: beam with opening, optional interior screw reinforcement
+		"Timber beam with opening" = table([
+			"init" = "NODETimberGUI:-InitSpecific_Opening",
+			"prepare" = 'PrepareOpening',
+			"main" = "NODETimberGUI:-Main_Opening",
 			"action" = "calculation",
 			"batch" = false,
 			"material" = "timber"
@@ -346,6 +355,34 @@ NODEBridge := module()
 		end if;
 	end proc;
 
+
+	# --------------------------------------------------------------------------
+	# Beam with opening after an XML import: one member (activematerial /
+	# activesection), loaded into materialdata/sectiondata as the sheet does;
+	# Main_Opening copies them to member 1 and 2 (backlog #26).
+	# --------------------------------------------------------------------------
+	PrepareOpening := proc()
+		global WhateverYouNeed;
+		local aset, am, as_;
+		aset := WhateverYouNeed["calculations"]["activesettings"];
+		if not assigned(aset["activematerial"]) or not assigned(aset["activesection"]) then
+			error "activematerial / activesection missing in the file";
+		end if;
+		am := aset["activematerial"];
+		as_ := aset["activesection"];
+		Call("NODETimberEN1995:-GetMaterialdata", am, WhateverYouNeed);
+		if not assigned(WhateverYouNeed["materialdata"]["name"]) then
+			error "GetMaterialdata failed: %1", am;
+		end if;
+		WhateverYouNeed["materials"][am] := eval(WhateverYouNeed["materialdata"]);
+		Call("NODETimberEN1995:-GetSectiondata", as_, WhateverYouNeed);
+		if not assigned(WhateverYouNeed["sectiondata"]["name"]) then
+			error "GetSectiondata failed: %1", as_;
+		end if;
+		WhateverYouNeed["sections"][as_] := eval(WhateverYouNeed["sectiondata"]);
+		printf("REC|template|material|%s\n", am);
+		printf("REC|template|section|%s\n", as_);
+	end proc;
 
 	# highest eta; equal etas -> alphabetically first code
 	GoverningCheck := proc(etatab::table)

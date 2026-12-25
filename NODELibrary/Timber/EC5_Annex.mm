@@ -670,10 +670,14 @@ calculate_BeamWithOpening := proc(WhateverYouNeed::table)
 
 		eta["FaxR"] := evalf(F_t90d / fastenervalues["F_axRd_fastener"]);		# all shearforce must be taken by screws
 
-		tau_efd := convert(evalf(F_t90d / (fastener["numberOfFasteners"] * d * Pi * min(entries(l_ad)))), 'units', 'N/mm^2');	#	(limtreboka 5-15)
-		f_k1d := convert(f_k1k(min(entries(l_ad))) * k_mod / gamma_M, 'units', 'N/mm^2');
-		eta["tau_efd"] := evalf( f_k1d / tau_efd);
-		openingResult["tau_efd"] := tau_efd;
+		# glue line shear (limtreboka 5-15) only for glued-in rods; for screws the withdrawal
+		# capacity (FaxR) takes its place, as in Limtreboka example 18 (backlog #26)
+		if fastener["chosenFastener"] <> "Screw" then
+			tau_efd := convert(evalf(F_t90d / (fastener["numberOfFasteners"] * d * Pi * min(entries(l_ad)))), 'units', 'N/mm^2');	#	(limtreboka 5-15)
+			f_k1d := convert(f_k1k(min(entries(l_ad))) * k_mod / gamma_M, 'units', 'N/mm^2');
+			eta["tau_efd"] := evalf(tau_efd / f_k1d);
+			openingResult["tau_efd"] := tau_efd;
+		end if;
 
 		# shear at opening with inner reinforcement
 		tau_max :=  convert(evalf(K_max * 1.5 * F_vd / (kcr * b * (h - hd))), 'units', 'N'/'mm^2');
