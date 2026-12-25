@@ -337,7 +337,7 @@ calculate_F_90R := proc()
 			Alert(cat("8.1.4 NA DE: Beam ", part, ": a_r > h / 2"), warnings, -3);		# limtreboka p. 250, comment a_r
 		end if;
 
-		if h_e[part] / h_ < 0.2  and WhateverYouNeed["calculations"]["activesettings"]["calculate_814_NA_DE"] = "true" then
+		if h_e[part] / h_ < 0.2 - 1e-9 and WhateverYouNeed["calculations"]["activesettings"]["calculate_814_NA_DE"] = "true" then
 			if member(materialdataAll[part]["loaddurationclass"], {"Short-term", "Instantaneous"}) = false then
 				Alert("8.1.4 NA DE: h_e / h < 0,2 - only loaddurationclass Short-term or Instantaneous allowed", warnings, -3)
 			end if;
@@ -815,7 +815,7 @@ EC5_814_NA_DE := proc(h_e::table, a_r::table)
 			F_vEd := evalf(F_Ed * sin(alpha));	# force normal to graindirection
 			F_90Rd_NA_DE := WhateverYouNeed["calculatedvalues"]["fastenervalues"]["F_90Rd_NA_DE"][part];
 			
-			if h_e[part] / h > 0.7 then		# not necessary to check
+			if h_e[part] / h > 0.7 + 1e-9 then		# not necessary to check; tolerance: h_e is a hardware float, 140/200 would count as > 0.7 (backlog #27)
 
 				eta[cat("814_NA_DE", part)] := 0;
 
