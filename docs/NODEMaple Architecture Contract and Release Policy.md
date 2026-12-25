@@ -121,6 +121,12 @@ computed results).
   Maple sheet block instead (TimberFastenerPattern); its header says so.
 - A missing required input stops the component with an error that names the
   input. Optional inputs fall back to their documented default.
+- Connection loads (sheet, XML, Grasshopper) are the forces and the moment
+  acting on the connection at the load centre, in global axes: x to the
+  right, y up, M counterclockwise positive (`F_hd` > 0 to the right, `F_vd`
+  > 0 upwards). They are not internal forces N(x), V(x), M(x): the two sides
+  of a cut get the same internal force in opposite directions (NTNU C3
+  left/right).
 
 ## 3. Enforcement (mechanical, in the build)
 
@@ -358,6 +364,7 @@ Releases are **capability- or milestone-based, not calendar-based**:
 | 2026-12-25 | §4 | 6.2 net section with dowels (#23) | Dowel holes in timber are deducted with d instead of d + 1 mm (EC5 10.4.4); NTNU C1, C2 and C4 now match the reference net section; new backlog #25 for the moment at the outer fastener column |
 | 2026-12-25 | §4 | 6.2 net section moment at the outer fastener column (#25) | 6.2net uses per member the moment at its outermost fastener column instead of the group-centre moment; NTNU C3 replaced by C3 left/right with F_v,d positive upwards; only C3 changes (6.2net 0.296 → 0.303) |
 | 2026-12-25 | §4 | 8.1.4 NA DE limits h_e/h at the boundary (#27) | h_e/h is compared with a tolerance at 0.7 and 0.2; at h_e/h = 0.7 exactly the German NA check now runs instead of giving η 0; only NTNU C3 changes (8.1.4 0 → 0.028) |
+| 2026-12-25 | §2.4 | Load directions | Connection loads are forces on the connection in global axes (F_v positive upwards), not internal forces; written in §2.4, the TimberConnectionLoads header and the sheet's load information |
 
 ---
 
