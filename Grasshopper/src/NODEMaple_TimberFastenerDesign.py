@@ -100,6 +100,27 @@
 #   buildup             : shear planes, layer build-up and total thickness of
 #                         the connection, as in the sheet, e.g. "14 shearplanes:
 #                         2*40mm timber + ... = 569.0mm" (None in a dry run)
+#   distance_tree       : fastener distances per member, as in the sheet
+#                         (branch i = loadcase i), one line per distance:
+#                         actual (smallest in the pattern), minimum for the
+#                         load angles of the loadcase, minimum for any angle
+#                         [mm] and the sheet's check: ok | below min any
+#                         angle (orange in the sheet) | too small (red) |
+#                         not governing (a3c/a4c above a3t/a4t); members
+#                         "member 1" (outside), "member 2" (inside), "steel"
+#   distance_names      : distance names per member: branch {0} = member 1
+#                         (outside), {1} = member 2 (inside), also when the
+#                         member is a steel plate; timber a1, a2, a3t, a3c,
+#                         a4t, a4c, steel a1..a4. Index key for the five
+#                         trees below (plain numbers in mm, None if missing)
+#   distance_actual     : actual distance (smallest in the pattern)
+#   distance_min        : minimum over all loadcases: the largest minimum for
+#                         the load angles of any loadcase
+#   distance_min_any    : minimum for any angle (force independent)
+#   distance_margin     : distance_actual - distance_min (negative = too small
+#                         for the loadcases)
+#   distance_margin_any : distance_actual - distance_min_any (negative = too
+#                         small for some force direction)
 #   versions            : Maple version and installation, then one line
 #                         per NODEMaple library: build time, Maple used
 #                         to build, Git commit, workbook loaded
@@ -357,7 +378,7 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
 
 def parse_bridge_output(raw):
     """REC/ERR lines of NODEBridge:-RunLoadcases -> plain Python values."""
-    lc_max, lc_eta, lc_code, order = {}, {}, {}, []
+    lc_max, lc_eta, lc_code, order, lc_dist = {}, {}, {}, [], {}
     summary = {"etamax": None, "governingloadcase": "", "governingcode": "",
                "buildup": None}
     err = None
@@ -382,13 +403,56 @@ def parse_bridge_output(raw):
                 summary[parts[2]] = float(parts[3]) if parts[2] == "etamax" else parts[3]
             except ValueError:
                 pass
+        elif s.startswith("REC|dist|") and len(parts) >= 9:
+            # lc|member|name|actual|min|min any angle|status: the last six
+            # fields are fixed, the rest is the loadcase name
+            lc_dist.setdefault("|".join(parts[2:-6]), []).append(tuple(parts[-6:]))
         elif s.startswith("REC|info|buildup|") and len(parts) >= 4:
             summary["buildup"] = "|".join(parts[3:])
         elif s.startswith("ERR|") and err is None:
             err = s[4:]
     if err is None and summary["etamax"] is None:
         err = "no result from Maple (no summary line) - see debug"
-    return order, lc_max, lc_eta, lc_code, summary, err
+    return order, lc_max, lc_eta, lc_code, summary, err, lc_dist
+
+
+def distance_summary(names, lc_dist, steel_member=None):
+    """REC|dist rows of all loadcases -> {member index: [(distance, actual,
+    min over all loadcases, min any angle, actual - min, actual - min any
+    angle)]}; the steel plate counts as its
+    member (steel_member "1" or "2"); numbers in mm, None where Maple gave
+    none."""
+    def num(s):
+        try:
+            return float(s)
+        except ValueError:
+            return None
+    keys, act, mn, many = [], {}, {}, {}
+    for name in names:
+        for m, n, a, lo, hi, st in lc_dist.get(name, []):
+            if m == "steel":
+                m = steel_member or "steel"
+            k = (m, n)
+            if k not in act:
+                keys.append(k)
+                act[k], mn[k], many[k] = num(a), None, None
+            for d, v in ((mn, num(lo)), (many, num(hi))):
+                if v is not None and (d[k] is None or v > d[k]):
+                    d[k] = v
+    def diff(a, b):
+        return None if a is None or b is None else round(a - b, 6)
+    out = {}
+    for k in keys:
+        out.setdefault(k[0], []).append((k[1], act[k], mn[k], many[k],
+                                         diff(act[k], mn[k]), diff(act[k], many[k])))
+    return out
+
+
+def distance_lines(rows):
+    """REC|dist rows of one loadcase -> panel lines."""
+    label = {"1": "member 1", "2": "member 2", "steel": "steel"}
+    return ["%-8s %-3s: actual %6s, min %6s, min any angle %6s mm - %s"
+            % (label.get(m, m), n, a, lo, hi, st) for m, n, a, lo, hi, st in rows]
 
 
 def _maple_root(maple_version):
@@ -540,6 +604,8 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
     env = {"service_class": service_class, "load_duration_class": load_duration}
 
     trees = [DataTree[object]() for _ in range(4)]   # eta, check, etamax, code
+    distance_tree = DataTree[object]()
+    dist_trees = [DataTree[object]() for _ in range(6)]   # names, actual, min, min any, margins
     if members is None or len(list(members)) != 2:
         _fail("Runner needs exactly 2 member objects.")
     if washer is not None and fastener["type"] not in ("Bolt", "Screw"):
@@ -576,7 +642,8 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
             versions = version_lines(None, _maple_root(maple_version))
         except Exception as e:
             versions = ["Maple: %s" % e]
-        return [names] + trees + [None, "", "", False, None, None, versions,
+        return [names] + trees + [None, "", "", False, None, None, distance_tree] + \
+               dist_trees + [versions,
                                   "\n".join(versions) + "\n\n"
                                   "DRY RUN (run=False): inputs accepted, nothing sent to Maple\n\n" + xml]
 
@@ -607,7 +674,7 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
                 os.remove(tmp)
         except OSError:
             pass
-    order, lc_max, lc_eta, lc_code, summary, err = parse_bridge_output(raw)
+    order, lc_max, lc_eta, lc_code, summary, err, lc_dist = parse_bridge_output(raw)
 
     saved = False
     if write_file:
@@ -625,6 +692,13 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
         trees[1].AddRange([k for k, _ in checks], GH_Path(i))
         trees[2].AddRange([lc_max.get(name, -1.0)], GH_Path(i))
         trees[3].AddRange([lc_code.get(name, "")], GH_Path(i))
+        distance_tree.AddRange(distance_lines(lc_dist.get(name, [])), GH_Path(i))
+    steel = [k for k in ("1", "2") if conn["material" + k] == "Steel"]
+    summ = distance_summary(names, lc_dist, steel[0] if steel else None)
+    for m in ("1", "2"):
+        rows = summ.get(m, [])
+        for j, tr in enumerate(dist_trees):
+            tr.AddRange([r[j] for r in rows], GH_Path(int(m) - 1))
     versions = version_lines(raw, _maple_root(maple_version))
     debug = "\n".join(versions) + "\n\n" + ("loadcases: %s\nxml_path : %s (write_file=%s, saved=%s)\n"
              "%d loadcase(s) calculated\nbuildup  : %s\n\n"
@@ -632,13 +706,15 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
                 len(lc_max), summary["buildup"] or "-")) + raw
     return [names] + trees + [summary["etamax"], summary["governingloadcase"],
                               summary["governingcode"], saved, err, summary["buildup"],
-                              versions, debug]
+                              distance_tree] + dist_trees + [versions, debug]
 
 
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
     (loadcase_list, eta_tree, check_tree, etamax_tree, code_tree, eta_max,
-     governing_loadcase, governing_code, saved, error, buildup, versions, debug) = TimberFastenerDesign(
+     governing_loadcase, governing_code, saved, error, buildup, distance_tree,
+     distance_names, distance_actual, distance_min, distance_min_any,
+     distance_margin, distance_margin_any, versions, debug) = TimberFastenerDesign(
         project, conn, members, service_class, load_duration, fastener, washer, shearconn, patterns, loads,
         netsection, active_pattern, calculate_814_NA_DE, xml_path, write_file, run,
         maple_version)
