@@ -78,6 +78,8 @@ ReadComponentsSpecific_connection := proc(WhateverYouNeed::table, connection::ta
 #				connection[dummy] := GetProperty(cat("CheckBox_", dummy), 'value')
 		if GetProperty(cat("ComboBox_", dummy), 'enabled') = "true" then
 			connection[dummy] := GetProperty(cat("ComboBox_", dummy), 'value')
+		else
+			connection[dummy] := "false"		# disabled (member is steel, no steel member): no stale value (#15)
 		end if;
 	end do;
 
@@ -208,7 +210,13 @@ ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
 	fastener["fastenerProduct"] := GetProperty("ComboBox_fastenerProduct", 'value');	
 	fastener["fastener_d"] := parse(GetProperty("TextArea_fastener_d", 'value')) * Unit('mm');
 	fastener["fastener_ls"] := parse(GetProperty("TextArea_fastener_ls", 'value')) * Unit('mm');
-	fastener["fastener_dh"] := parse(GetProperty("TextArea_fastener_dh", 'value')) * Unit('mm');
+	# head diameter: disabled for dowels (no head); a value left in the field
+	# from an earlier fastener must not reach the calculation or the XML (#15)
+	if GetProperty("TextArea_fastener_dh", 'enabled') = "true" then
+		fastener["fastener_dh"] := parse(GetProperty("TextArea_fastener_dh", 'value')) * Unit('mm');
+	else
+		fastener["fastener_dh"] := "false"
+	end if;
 	if GetProperty("ComboBox_boltgrade", enabled) = "true" then
 		fastener["boltgrade"] := GetProperty("ComboBox_boltgrade", 'value');
 	else
