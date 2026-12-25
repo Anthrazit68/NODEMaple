@@ -22,6 +22,7 @@
 # EC5_814
 # EC5_814_NA_DE
 # EC5_62net
+# NetSectionMoment
 
 calculateShearplanes := proc()
 	description "Calculate number of shearplanes in connection";
@@ -852,7 +853,8 @@ EC5_62net := proc()
 	local structure, sectiondataAll, d, bout1, Anet, part, eqnumberOfLayers, numberOfBolts, alphaBeam, activeloadcase, F_hd, F_vd, F_Ed, F_xEd, alphaForce,
 		alpha, eta, f_t0d, usedcode, comments, fastener, intPointL, intPointR, fastenerPointlist, b, h, distance, yi, ind, I_d, I_d_part, Inet, FastenerGroup,
 		eta_F, eta_M, M_yd1, f_c0d, kh, sigma_t0d, sigma_c0d, sigma_md, f_md, connection, tolerance, i,
-		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes, checkvalue, tolerance_timber;
+		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes, checkvalue, tolerance_timber,
+		M_net;
 
 	structure := WhateverYouNeed["calculations"]["structure"];
 	fastener := structure["fastener"];
@@ -1011,6 +1013,8 @@ EC5_62net := proc()
 	end do;
 
 	# eta
+	M_net := table();
+	WhateverYouNeed["calculatedvalues"]["M_net"] := M_net;		# store before render (contract §2.3, backlog #7): filled in place
 	for i in {"1", "2"} do
 		
 		if structure["connection"][cat("connection", i)] = "Timber" then
@@ -1026,7 +1030,8 @@ EC5_62net := proc()
 		alpha := alphaForce - alphaBeam;
 
 		F_xEd := evalf(F_Ed * cos(alpha));							# force in graindirection
-		M_yd1 := FastenerGroup["ForcesInCenterofFastener"][3];
+		M_yd1 := NetSectionMoment(part, alphaBeam);					# moment at the outer fastener column (backlog #25)
+		M_net[part] := M_yd1;
 		h := sectiondataAll[part]["h"];
 			
 		if ComponentExists(cat("MathContainer_F_xEd", part)) then
@@ -1095,6 +1100,58 @@ EC5_62net := proc()
 
 	return max(entries(eta)), usedcode, comments;
 	
+end proc:
+
+
+# backlog #25: moment in the net section of a member at its critical fastener column.
+# The member's free end is the end nearest to the fasteners; the member continues at its other end, so its critical net section
+# lies at the outermost fastener column towards the continuation. There all fastener forces of the member are on one side,
+# and the moment is the moment of the connection forces about that section: M = M_CG + (CG - P) x F.
+# If both ends are equally far from the fasteners, or the member lengths are unknown, the larger moment of both outer columns is used.
+NetSectionMoment := proc(part::string, alphaBeam)
+	description "Moment at the critical net section of a member (outermost fastener column towards the continuing member)";
+	local FastenerGroup, connection, CG, F_x, F_y, M_CG, ux, uy, s, s_min, s_max, lengthleft, lengthright, s_O, d_left, d_right, M_at, candidates;
+
+	FastenerGroup := WhateverYouNeed["results"]["FastenerGroup"];
+	connection := WhateverYouNeed["calculations"]["structure"]["connection"];
+	CG := FastenerGroup["CenterOfFasteners"];
+	F_x := FastenerGroup["ForcesInCenterofFastener"][1];
+	F_y := FastenerGroup["ForcesInCenterofFastener"][2];
+	M_CG := FastenerGroup["ForcesInCenterofFastener"][3];
+
+	ux := evalf(cos(alphaBeam));
+	uy := evalf(sin(alphaBeam));
+
+	# fastener positions along the grain of the member in mm (unit-free), measured from the centre of the fastener group
+	s := map(F -> evalf(convert(convert((F[1] - CG[1]) * ux + (F[2] - CG[2]) * uy, 'units', 'mm'), 'unit_free')), FastenerGroup["Fasteners"]);
+	s_min := min(op(s));
+	s_max := max(op(s));
+
+	# moment about the section point P = CG + e * u
+	M_at := e -> convert(evalf(M_CG - e * Unit('mm') * (ux * F_y - uy * F_x)), 'units', 'kN*m');
+
+	lengthleft := connection[cat("lengthleft", part)];
+	lengthright := connection[cat("lengthright", part)];
+	candidates := [s_min, s_max];
+
+	if type(lengthleft, {'with_unit', 'numeric'}) and type(lengthright, {'with_unit', 'numeric'}) then
+		if type(lengthleft, 'with_unit') then lengthleft := convert(convert(lengthleft, 'units', 'mm'), 'unit_free') end if;		# a plain number is taken as mm
+		if type(lengthright, 'with_unit') then lengthright := convert(convert(lengthright, 'units', 'mm'), 'unit_free') end if;
+		lengthleft := evalf(lengthleft);
+		lengthright := evalf(lengthright);
+		s_O := evalf(convert(convert((0 - CG[1]) * ux + (0 - CG[2]) * uy, 'units', 'mm'), 'unit_free'));	# member ends are measured from the origin
+		d_left := s_min - (s_O - lengthleft);			# end distance at the left end
+		d_right := (s_O + lengthright) - s_max;			# end distance at the right end
+		if abs(d_left - d_right) >= 1 then
+			if d_left < d_right then
+				candidates := [s_max]							# free end left, member continues to the right
+			else
+				candidates := [s_min]							# free end right, member continues to the left
+			end if
+		end if
+	end if;
+
+	return sort(map(M_at, candidates), (a, b) -> abs(a) >= abs(b))[1];
 end proc:
 
 
