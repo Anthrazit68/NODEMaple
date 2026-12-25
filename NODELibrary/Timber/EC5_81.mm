@@ -852,7 +852,7 @@ EC5_62net := proc()
 	local structure, sectiondataAll, d, bout1, Anet, part, eqnumberOfLayers, numberOfBolts, alphaBeam, activeloadcase, F_hd, F_vd, F_Ed, F_xEd, alphaForce,
 		alpha, eta, f_t0d, usedcode, comments, fastener, intPointL, intPointR, fastenerPointlist, b, h, distance, yi, ind, I_d, I_d_part, Inet, FastenerGroup,
 		eta_F, eta_M, M_yd1, f_c0d, kh, sigma_t0d, sigma_c0d, sigma_md, f_md, connection, tolerance, i,
-		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes, checkvalue;
+		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes, checkvalue, tolerance_timber;
 
 	structure := WhateverYouNeed["calculations"]["structure"];
 	fastener := structure["fastener"];
@@ -871,7 +871,14 @@ EC5_62net := proc()
 	if WhateverYouNeed["calculatedvalues"]["fastenervalues"]["detailinformation"] = "Self-drilling dowel" then
 		tolerance := 0
 	else
-		tolerance := 1 * Unit('mm');	# 10.4.3(1)
+		tolerance := 1 * Unit('mm');	# 10.4.3(1), bolt holes in timber; also used for holes in steel plates
+	end if;
+
+	# 10.4.4(2): dowel holes in timber are not larger than the dowel, so no tolerance in the timber net section (backlog #23)
+	if fastenervalues["calculatedFastener"] = "Dowel" then
+		tolerance_timber := 0
+	else
+		tolerance_timber := tolerance
 	end if;
 
 	bout1 := connection["bout1"];	
@@ -911,7 +918,7 @@ EC5_62net := proc()
 			end if;
 
 			# Fastener
-			A_fastener := eqnumberOfLayers[part] * (d + tolerance) * (sectiondataAll[part]["b"] - he) * numberOfBolts;
+			A_fastener := eqnumberOfLayers[part] * (d + tolerance_timber) * (sectiondataAll[part]["b"] - he) * numberOfBolts;
 			
 			# net section area
 			Anet[part] := eqnumberOfLayers[part] * sectiondataAll[part]["A"] - A_shearconnector - A_fastener;
