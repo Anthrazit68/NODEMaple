@@ -435,15 +435,17 @@ checkOpeningGeometry := proc(WhateverYouNeed::table)
 	
 	elif hd > 0.15*h then
 		reinforcmentType := "both";
-		if hd > 0.3*h then
-			reinforcmentType := "exterior";
-		end if
 
 	elif WhateverYouNeed["materialdata"]["serviceclass"] = "3" then	# Limtreboka, p. 88, bottom page
 		reinforcmentType := "both";
 
 	end if;
-	
+	# interior reinforcement (screws) only up to hd = 0.3*h (limtreboka example 18, fig. 18.2); checked last,
+	# as the conditions above always apply for such openings and would hide it
+	if hd > 0.3*h then
+		reinforcmentType := "exterior";
+	end if;
+
 	openingResult["reinforcmentType"] := reinforcmentType;
 
 	# check chosen reinforcement type
@@ -544,8 +546,9 @@ calculate_BeamWithOpening := proc(WhateverYouNeed::table)
 	f_t90d := WhateverYouNeed["materialdata"]["f_t90d"];
 	f_vd := WhateverYouNeed["materialdata"]["f_vd"];
 	loadcase := WhateverYouNeed["calculations"]["activesettings"]["activeloadcase"];
-	F_vd := WhateverYouNeed["calculations"]["loadcases"][loadcase]["F_vd"];
-	M_yd := WhateverYouNeed["calculations"]["loadcases"][loadcase]["M_yd"];	
+	# section forces at the edge of the opening; only their size matters, a negative V would give negative eta
+	F_vd := abs(WhateverYouNeed["calculations"]["loadcases"][loadcase]["F_vd"]);
+	M_yd := abs(WhateverYouNeed["calculations"]["loadcases"][loadcase]["M_yd"]);
 	fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
 	ls := structure["fastener"]["fastener_ls"];									# length of fastener
 
@@ -668,7 +671,8 @@ calculate_BeamWithOpening := proc(WhateverYouNeed::table)
 		
 		# check for screw length > 2 * l_ad see calculate_t
 
-		eta["FaxR"] := evalf(F_t90d / fastenervalues["F_axRd_fastener"]);		# all shearforce must be taken by screws
+		# F_axRd_fastener is the capacity of one screw (incl. n_ef), F_t90d is taken by all screws on one side
+		eta["FaxR"] := evalf(F_t90d / (fastener["numberOfFasteners"] * fastenervalues["F_axRd_fastener"]));		# all shearforce must be taken by screws
 
 		# glue line shear (limtreboka 5-15) only for glued-in rods; for screws the withdrawal
 		# capacity (FaxR) takes its place, as in Limtreboka example 18 (backlog #26)
