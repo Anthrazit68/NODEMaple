@@ -447,7 +447,7 @@ NODEBridge := module()
 	RunLoadcases := proc(names::list := [])
 		global WhateverYouNeed;
 		local reg, lcnames, lcname, etatab, emax, code, k, lc, comments, uc, ud,
-		      overallmax, maxlc, maxcode, maxuc, maxud, failed;
+		      overallmax, maxlc, maxcode, maxuc, maxud, failed, shown, msg;
 
 		if not assigned(WhateverYouNeed["bridge"]) then
 			error "no session - call NODEBridge:-Session first";
@@ -464,7 +464,7 @@ NODEBridge := module()
 			error "no loadcases to run";
 		end if;
 
-		overallmax := 0; maxlc := ""; maxcode := ""; maxuc := ""; maxud := ""; failed := 0;
+		overallmax := 0; maxlc := ""; maxcode := ""; maxuc := ""; maxud := ""; failed := 0; shown := {};
 		WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := reg["batch"];
 		try
 			for lcname in lcnames do
@@ -516,6 +516,12 @@ NODEBridge := module()
 					printf("DBG|etadump|%a\n", eval(WhateverYouNeed["results"]["eta"]));
 					failed := failed + 1;
 				end try;
+				# warnings of the calculation (Alert level 2..5): without a sheet nobody sees them
+				# otherwise. The table grows over the loadcases: print each text once, where it first came up
+				for msg in sort(convert({entries(WhateverYouNeed["warnings"], 'nolist')} minus shown, list)) do
+					shown := shown union {msg};
+					printf("REC|warn|%s|%s\n", lcname, StringTools:-SubstituteAll(convert(msg, string), "\n", " "));
+				end do;
 				if NODEFunctions:-MASTERALARM(WhateverYouNeed["warnings"]) then
 					printf("ERR|fatal warning in loadcase %s\n", lcname);
 					break;

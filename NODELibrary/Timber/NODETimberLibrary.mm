@@ -27,7 +27,7 @@ CheckLoadExcentricity := proc(WhateverYouNeed::table)
 	loadcenter_x := WhateverYouNeed["calculations"]["loadcases"][activeloadcase]["loadcenter_x"];
 	warnings := WhateverYouNeed["warnings"];
 	
-	if type(loadcenter_x, 'with_unit') = false or evalf(abs(loadcenter_x) - opening_a / 2) > tolerance  then
+	if type(loadcenter_x, 'with_unit') = false or evalf(abs(abs(loadcenter_x) - opening_a / 2)) > tolerance  then
 	
 		Alert(cat("loadcase ", activeloadcase, ": load excentricity wrong, calculating new value"), warnings, 1);
 		SetLoadExcentricity(WhateverYouNeed, false);

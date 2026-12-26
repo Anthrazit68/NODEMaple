@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<database version = '2025-01' source_software = 'https://github.com/Anthrazit68/NODEMaple' created = '2026-12-25T20:01:10 CET' created_with = 'Maple 2027.0'>
-  <projectdata projectnumber = '7204.6' client = 'NODEMaple' projecttitle = 'Limtreboka eksempel 18'/>
+<database version = '2025-01' source_software = 'https://github.com/Anthrazit68/NODEMaple' created = '2026-12-25T20:50:40 CET' created_with = 'Maple 2026.2'>
+  <projectdata client = 'NODEMaple' projectnumber = '7204.6' projecttitle = 'Limtreboka eksempel 18'/>
   <materials>
     <timber>
       <material material = 'timber' name = 'GL 30c / Service class 1 / Medium-term' timbertype = 'Glued laminated timber' strengthclass = 'GL 30c' serviceclass = '1' loaddurationclass = 'Medium-term' gamma_M = '1.15' k_mod = '.80'>
@@ -32,7 +32,7 @@
   <calculations>
     <calculation calculationtype = 'Timber beam with opening'>
       <calculation calculationtype = 'Timber beam with opening' positionnumber = '18.1' positiontitle = 'Forsterkning av bjelke med hull ø175'>
-        <activesettings activeloadcase = 'right' activematerial = 'GL 30c / Service class 1 / Medium-term' activesection = 'Rectangular / 140x585'/>
+        <activesettings activeloadcase = 'left' activematerial = 'GL 30c / Service class 1 / Medium-term' activesection = 'Rectangular / 140x585'/>
         <loadcases>
           <loadcase name = 'left' F_axGk = '0' F_axQk = '0' F_axd = '0' F_hGk = '0' F_hQk = '0' F_hd = '0' F_vGk = 'false' F_vQk = 'false' F_vd = '64.5*Units:-Unit(kN)' M_yGk = 'false' M_yQk = 'false' M_yd = '39.3*Units:-Unit(kN*m)' loadcenter_x = '-80*Units:-Unit(mm)' loadcenter_y = '0'/>
           <loadcase name = 'right' F_axGk = '0' F_axQk = '0' F_axd = '0' F_hGk = '0' F_hQk = '0' F_hd = '0' F_vGk = 'false' F_vQk = 'false' F_vd = '61*Units:-Unit(kN)' M_yGk = 'false' M_yQk = 'false' M_yd = '50.3*Units:-Unit(kN*m)' loadcenter_x = '87.50000000*Units:-Unit(mm)' loadcenter_y = '0'/>
