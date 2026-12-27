@@ -20,7 +20,7 @@ NODEXML := module()
 	option package;
 	export XMLFileInOut, XMLImport;
 	local XMLWrite, XMLMaterialTimber, XMLMaterialConcrete, XMLMaterialSteel, XMLSectionSteel, XMLSectionTimber, XMLCalculations,
-		 XMLRead, GetStoreitemsCalculations, runAfterXMLImport, checkBeforeWriteout, SafeXMLParse, AttributeString;
+		 XMLRead, GetStoreitemsCalculations, runAfterXMLImport, checkBeforeWriteout, SafeXMLParse, AttributeString, SchemaWarning;
 
 	checkBeforeWriteout := proc(items, WhateverYouNeed::table)
 		uses DocumentTools;
@@ -236,6 +236,11 @@ NODEXML := module()
 			NODEDocumentCommon:-RunRestoreHandlers(); 	# replaces RunAfterRestoresettings(WhateverYouNeed); # local procedures after restore
 			NODEDocumentCommon:-MainCommon("all");							# run calculation after import
 			# NODEDocumentCommon:-MainCommon("calculation");					# run calculation after import
+
+			# MainCommon has emptied the warnings: show the schema warning again
+			if assigned(WhateverYouNeed["logs"]["XMLSchema"]) and WhateverYouNeed["logs"]["XMLSchema"] <> "" then
+				Alert(WhateverYouNeed["logs"]["XMLSchema"], WhateverYouNeed["warnings"], 2)
+			end if;
 			
 		end if;
 	end proc:
@@ -732,9 +737,9 @@ NODEXML := module()
 		# https://mapleprimes.com/questions/242325-Bug-In-XMLToolsParseFile			prolog = true does not work anymore from Maple 2026	
 		xmltree := SafeXMLParse(afilename);
 
-		# .xsd file check - unsure if it is working yet
-		# https://www.mapleprimes.com/questions/239423-XMLTools--Validate--Schema-Location?sq=239423
-		# XMLTools:-Validate(xmltree, schema = "NODEMaple.xsd");
+		# compare with the schema NODEMaple.xsd: a warning only, the import goes on (backlog #32)
+		# XMLTools:-Validate ignores the schema, therefore NODEXMLSchema
+		SchemaWarning(xmltree, logfile, WhateverYouNeed);
 		
 		# logfile := FileTools[Text][Open]((cat(afilename,".log"), create, overwrite));		# create logfile in same directory as xml file
 		# FileTools[Text][WriteString](logfile, cat("logfile for file ", afilename, "\n"));
@@ -1605,6 +1610,39 @@ NODEXML := module()
 		parsedXmlTree := XMLTools:-CleanXML(XMLTools:-ParseString(sanitized));
 
 		return parsedXmlTree;
+	end proc:
+
+
+	SchemaWarning := proc(xmltree, logfile, WhateverYouNeed::table)
+		description "Warn about everything in the file that does not match NODEMaple.xsd; never stops the import";
+		local found, i, msg, shown;
+
+		WhateverYouNeed["logs"]["XMLSchema"] := "";
+		try
+			found := NODEXMLSchema:-Deviations(xmltree);
+		catch:
+			FileTools[Text][WriteLine](logfile, cat("schema: check not possible, ", StringTools:-FormatMessage(lastexception[2..-1])));
+			return NULL
+		end try;
+
+		if nops(found) = 0 then
+			FileTools[Text][WriteLine](logfile, "schema: file matches NODEMaple.xsd");
+			return NULL
+		end if;
+
+		for i in found do
+			FileTools[Text][WriteLine](logfile, cat("schema: ", i))
+		end do;
+
+		# one message with the first places, all of them are in the log file
+		shown := min(5, nops(found));
+		msg := cat("XML file does not match the NODEMaple schema, please check: ", StringTools:-Join(found[1..shown], "; "));
+		if nops(found) > shown then
+			msg := cat(msg, "; and ", nops(found) - shown, " more")
+		end if;
+		WhateverYouNeed["logs"]["XMLSchema"] := msg;		# shown again after the import, see runAfterXMLImport
+		Alert(msg, WhateverYouNeed["warnings"], -2);
+		return NULL
 	end proc:
 
 
