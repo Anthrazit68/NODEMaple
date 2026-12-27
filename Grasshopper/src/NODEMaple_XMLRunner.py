@@ -24,19 +24,23 @@
 #                        newest installed Maple
 #
 # OUTPUT BOXES (create as Grasshopper component parameters):
+#   eta_max            : global maximum utilization over all cases
+#   governing_loadcase : name of the governing loadcase
+#   governing_code     : code of the governing case's governing check
 #   loadcase_list      : list of names in calculation order (index key
 #                         for the trees below)
+#   etamax_tree        : max eta per loadcase (-1 if none)
+#   code_tree          : governing check code per loadcase
 #   eta_tree           : eta per executed check, sorted ascending
 #                         (branch i = loadcase i; governing check =
 #                         last item of a branch)
 #   check_tree         : check code per eta - item i labels item i in
 #                         eta_tree (616, 6.1.7, ... - no quotes)
-#   etamax_tree        : max eta per loadcase (-1 if none)
-#   code_tree          : governing check code per loadcase
-#   eta_max            : global maximum utilization over all cases
-#   governing_loadcase : name of the governing loadcase
-#   governing_code     : code of the governing case's governing check
-#   error              : first ERR| message of the run, or None
+#   error              : first ERR| message of the run, else the first
+#                         warning that is an ERROR, or None
+#   warnings           : warnings of the calculation, e.g. "Fastener too long"
+#                         (list); also shown on the component. An ERROR means the
+#                         result must not be used as it is
 #   versions           : Maple version and installation, then one line
 #                         per NODEMaple library: build time, Maple used
 #                         to build, Git commit, workbook loaded
@@ -146,6 +150,27 @@ def version_lines(raw, maple_root):
         libs = ["libraries: no version information - NODELibrary.Utils.maple "
                 "was built before the version stamp, rebuild it"]
     return out + libs
+
+
+def _warn(msg):
+    """Orange runtime message; the calculation goes on."""
+    if "ghenv" in globals():
+        ghenv.Component.AddRuntimeMessage(
+            Grasshopper.Kernel.GH_RuntimeMessageLevel.Warning, msg)
+
+
+def show_warnings(raw, err):
+    """Warnings of the calculation -> (list of texts, error); each one is also
+    shown as an orange runtime message. NODEBridge:-RunLoadcases prints
+      REC|warn|<loadcase>|<level>: <text>   (each text once per run)
+    An "ERROR: ..." also becomes the error if the run itself reported none."""
+    found = [s.strip().split("|", 3)[3] for s in raw.splitlines()
+             if s.strip().startswith("REC|warn|") and s.count("|") >= 3]
+    for w in found:
+        _warn(w)
+    if err is None:
+        err = next((w for w in found if w.startswith("ERROR")), None)
+    return found, err
 
 
 def run_maple_script(script, timeout=180):
@@ -291,6 +316,7 @@ if not run:
     governing_code = ""
     error = ("DRY RUN (run=False)" if not problems
              else "; ".join(problems))
+    warnings = []
     versions = version_lines(None, MAPLE_ROOT)
     debug = "\n".join(versions) + "\n\n" + ("DRY RUN - XMLRunner\n"
              "template : %s\n"
@@ -363,6 +389,7 @@ else:
             buildup = "|".join(parts[3:])
         elif s.startswith("ERR|") and err is None:
             err = s[len("ERR|"):]
+    warnings, err = show_warnings(raw, err)
 
     if keep:
         missing = [n for n in keep if n not in set(tpl_order)]

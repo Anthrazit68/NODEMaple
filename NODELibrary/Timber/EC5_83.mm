@@ -158,7 +158,10 @@ calculate_t := proc()
 				end if;
 				return
 			else
-				Alert("Fastener too long", warnings, -2);
+				# only dowels should end flush; a bolt has to be longer than the connection (washers, nut) (backlog #28)
+				if chosenFastener = "Dowel" and evalf(ls * sin(alphaScrew) - t_total) > 0.1 * Unit('mm') then
+					Alert("Fastener too long", warnings, -2);
+				end if;
 				ls := t_total			# probably need to limit length to section depth
 			end if;
 
