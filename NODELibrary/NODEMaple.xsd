@@ -1,176 +1,741 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Created with Liquid Technologies Online Tools 1.0 (https://www.liquid-technologies.com) -->
-<xs:schema attributeFormDefault="unqualified" elementFormDefault="qualified" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+<!--
+  Schema of the NODEMaple XML files (backlog #32). Check files with Check-XML.ps1.
+
+  Values with units are text as Maple writes them: 12.5*Units:-Unit(kN).
+  A plain number is allowed (Maple writes 0 without unit), and "false" is a
+  field that is not in use.
+
+  Not checked, because XSD 1.0 cannot express it:
+    - which loads and structure elements belong to which calculationtype
+    - that the calculation groups contain only positions of their own type
+    - whether materials, sections and fasteners exist in the catalogue
+-->
+<xs:schema elementFormDefault="qualified" attributeFormDefault="unqualified" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <!-- file -->
   <xs:element name="database">
     <xs:complexType>
-      <xs:sequence>
-        <xs:element name="projectdata">
-          <xs:complexType>
-            <xs:attribute name="projecttitle" type="xs:string"/>
-            <xs:attribute name="projectnumber" type="xs:string"/>
-            <xs:attribute name="client" type="xs:string"/>
-          </xs:complexType>
+      <xs:all>
+        <xs:element name="projectdata" type="projectdata" minOccurs="0"/>
+        <xs:element name="materials" type="materials" minOccurs="0"/>
+        <xs:element name="sections" type="sections" minOccurs="0"/>
+        <xs:element name="calculations" type="calculations" minOccurs="0">
+          <xs:unique name="one_group_per_calculationtype">
+            <xs:selector xpath="calculation"/><xs:field xpath="@calculationtype"/>
+          </xs:unique>
         </xs:element>
-        <xs:element name="materials">
-          <xs:complexType>
-            <xs:sequence>
-              <xs:element name="timber" />
-            </xs:sequence>
-          </xs:complexType>
-        </xs:element>
-        <xs:element name="sections">
-          <xs:complexType>
-            <xs:sequence>
-              <xs:element name="timber" />
-            </xs:sequence>
-          </xs:complexType>
-        </xs:element>
-        <xs:element name="calculations">
-          <xs:complexType>
-            <xs:sequence>
-              <xs:element name="calculation">
-                <xs:complexType>
-                  <xs:sequence>
-                    <xs:element name="calculation">
-                      <xs:complexType>
-                        <xs:sequence>
-                          <xs:element name="activesettings">
-                            <xs:complexType>
-                              <xs:attribute name="activeloadcase" type="xs:string"/>
-                              <xs:attribute name="activematerial1" type="xs:string"/>
-                              <xs:attribute name="activematerial2" type="xs:string"/>
-                              <xs:attribute name="activesection1" type="xs:string"/>
-                              <xs:attribute name="activesection2" type="xs:string"/>
-                              <xs:attribute name="activeFastenerPattern" type="xs:string"/>
-                              <xs:attribute name="calculate_814_NA_DE" type="xs:string"/>
-                            </xs:complexType>
-                          </xs:element>
-                          <xs:element name="loadcases">
-                            <xs:complexType>
-                              <xs:sequence>
-                                <xs:element maxOccurs="unbounded" name="loadcase">
-                                  <xs:complexType>
-                                    <xs:attribute name="name" type="xs:string"/>
-                                    <xs:attribute name="F_axGk" type="xs:string"/>
-                                    <xs:attribute name="F_axQk" type="xs:string"/>
-                                    <xs:attribute name="F_axd" type="xs:string"/>
-                                    <xs:attribute name="F_hGk" type="xs:string"/>
-                                    <xs:attribute name="F_hQk" type="xs:string"/>
-                                    <xs:attribute name="F_hd" type="xs:string"/>
-                                    <xs:attribute name="F_vGk" type="xs:string"/>
-                                    <xs:attribute name="F_vQk" type="xs:string"/>
-                                    <xs:attribute name="F_vd" type="xs:string"/>
-                                    <xs:attribute name="M_yGk" type="xs:string"/>
-                                    <xs:attribute name="M_yQk" type="xs:string"/>
-                                    <xs:attribute name="M_yd" type="xs:string"/>
-                                    <xs:attribute name="f_814" type="xs:string"/>
-                                    <xs:attribute name="loadcenter_x" type="xs:string"/>
-                                    <xs:attribute name="loadcenter_y" type="xs:string"/>
-                                  </xs:complexType>
-                                </xs:element>
-                              </xs:sequence>
-                            </xs:complexType>
-                          </xs:element>
-                          <xs:element name="structure">
-                            <xs:complexType>
-                              <xs:sequence>
-                                <xs:element name="connection">
-                                  <xs:complexType>
-                                    <xs:attribute name="cutleft1" type="xs:string"/>
-                                    <xs:attribute name="cutleft2" type="xs:string"/>
-                                    <xs:attribute name="cutleftsteel" type="xs:string"/>
-                                    <xs:attribute name="cutright1" type="xs:string"/>
-                                    <xs:attribute name="cutright2" type="xs:string"/>
-                                    <xs:attribute name="cutrightsteel" type="xs:string"/>
-                                    <xs:attribute name="bout1" type="xs:string"/>
-                                    <xs:attribute name="connection1" type="xs:string"/>
-                                    <xs:attribute name="connection2" type="xs:string"/>
-                                    <xs:attribute name="graindirection1" type="xs:string"/>
-                                    <xs:attribute name="graindirection2" type="xs:string"/>
-                                    <xs:attribute name="lengthleft1" type="xs:string"/>
-                                    <xs:attribute name="lengthleft2" type="xs:string"/>
-                                    <xs:attribute name="lengthleftsteel" type="xs:string"/>
-                                    <xs:attribute name="lengthright1" type="xs:string"/>
-                                    <xs:attribute name="lengthright2" type="xs:string"/>
-                                    <xs:attribute name="connectionInsideLayers" type="xs:string"/>
-                                    <xs:attribute name="graindirectionsteel" type="xs:string"/>
-                                    <xs:attribute name="lengthrightsteel" type="xs:string"/>
-                                    <xs:attribute name="connectionInsideTolerance" type="xs:string"/>
-                                  </xs:complexType>
-                                </xs:element>
-                                <xs:element name="fastener">
-                                  <xs:complexType>
-                                    <xs:attribute name="ShearConnector" type="xs:string"/>
-                                    <xs:attribute name="SplitRingdc" type="xs:string"/>
-                                    <xs:attribute name="SplitRingtype" type="xs:string"/>
-                                    <xs:attribute name="ToothedPlatedc" type="xs:string"/>
-                                    <xs:attribute name="alphaScrew" type="xs:string"/>
-                                    <xs:attribute name="calculateAsNail" type="xs:string"/>
-                                    <xs:attribute name="chosenFastener" type="xs:string"/>
-                                    <xs:attribute name="fastenerProduct" type="xs:string"/>
-                                    <xs:attribute name="fastener_d" type="xs:string"/>
-                                    <xs:attribute name="fastener_dh" type="xs:string"/>
-                                    <xs:attribute name="fastener_ls" type="xs:string"/>
-                                    <xs:attribute name="nailForm" type="xs:string"/>
-                                    <xs:attribute name="nailSurface" type="xs:string"/>
-                                    <xs:attribute name="predrilled" type="xs:string"/>
-                                    <xs:attribute name="screwWithWasher" type="xs:string"/>
-                                    <xs:attribute name="staggered1" type="xs:string"/>
-                                    <xs:attribute name="staggered2" type="xs:string"/>
-                                    <xs:attribute name="washerProducer" type="xs:string"/>
-                                    <xs:attribute name="washerProduct" type="xs:string"/>
-                                    <xs:attribute name="SharpMetalLength" type="xs:string"/>
-                                    <xs:attribute name="SharpMetalProducer" type="xs:string"/>
-                                    <xs:attribute name="SharpMetalProduct" type="xs:string"/>
-                                    <xs:attribute name="SharpMetalStripes" type="xs:string"/>
-                                    <xs:attribute name="ToothedPlatesides" type="xs:string"/>
-                                    <xs:attribute name="ToothedPlatetype" type="xs:string"/>
-                                    <xs:attribute name="fastenerProducer" type="xs:string"/>
-                                    <xs:attribute name="ignoreReqPredrilled" type="xs:string"/>
-                                  </xs:complexType>
-                                </xs:element>
-                                <xs:element name="FastenerPatterns">
-                                  <xs:complexType>
-                                    <xs:sequence>
-                                      <xs:element name="FastenerPattern">
-                                        <xs:complexType>
-                                          <xs:attribute name="name" type="xs:string"/>
-                                          <xs:attribute name="grid_x1" type="xs:string"/>
-                                          <xs:attribute name="grid_y1" type="xs:string"/>
-                                          <xs:attribute name="center_x1" type="xs:string"/>
-                                          <xs:attribute name="center_y1" type="xs:string"/>
-                                          <xs:attribute name="grid_alpha_11" type="xs:string"/>
-                                          <xs:attribute name="grid_alpha_21" type="xs:string"/>
-                                          <xs:attribute name="reactionforces" type="xs:string"/>
-                                          <xs:attribute name="FastenerPatternType1" type="xs:string"/>
-                                          <xs:attribute name="FastenerPatternType2" type="xs:string"/>
-                                          <xs:attribute name="FastenerPatternType3" type="xs:string"/>
-                                          <xs:attribute name="FastenerPatternUnits" type="xs:string"/>
-                                          <xs:attribute name="FastenerPatternCoordinates" type="xs:string"/>
-                                        </xs:complexType>
-                                      </xs:element>
-                                    </xs:sequence>
-                                  </xs:complexType>
-                                </xs:element>
-                              </xs:sequence>
-                            </xs:complexType>
-                          </xs:element>
-                        </xs:sequence>
-                        <xs:attribute name="calculationtype" type="xs:string"/>
-                        <xs:attribute name="positionnumber" type="xs:string"/>
-                        <xs:attribute name="positiontitle" type="xs:string"/>
-                      </xs:complexType>
-                    </xs:element>
-                  </xs:sequence>
-                  <xs:attribute name="calculationtype" type="xs:string"/>
-                </xs:complexType>
-              </xs:element>
-            </xs:sequence>
-          </xs:complexType>
-        </xs:element>
-      </xs:sequence>
-      <xs:attribute name="version" type="xs:string"/>
+      </xs:all>
+      <xs:attribute name="version" type="xs:string" use="required"/>
       <xs:attribute name="source_software" type="xs:string"/>
+      <xs:attribute name="created" type="xs:string"/>
+      <xs:attribute name="created_with" type="xs:string"/>
     </xs:complexType>
   </xs:element>
+  <xs:complexType name="projectdata">
+    <xs:attribute name="projecttitle" type="xs:string"/>
+    <xs:attribute name="projectnumber" type="xs:string"/>
+    <xs:attribute name="client" type="xs:string"/>
+  </xs:complexType>
+
+  <!-- calculations: one group per calculationtype, one position per calculation -->
+  <xs:complexType name="calculations">
+    <xs:sequence>
+      <xs:element name="calculation" type="calculationgroup" minOccurs="0" maxOccurs="unbounded">
+        <xs:unique name="positionnumber_used_once">
+          <xs:selector xpath="calculation"/><xs:field xpath="@positionnumber"/>
+        </xs:unique>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="calculationgroup">
+    <xs:sequence>
+      <xs:element name="calculation" type="position" minOccurs="0" maxOccurs="unbounded">
+        <xs:key name="loadcase_name_used_once">
+          <xs:selector xpath="loadcases/loadcase"/><xs:field xpath="@name"/>
+        </xs:key>
+        <xs:keyref name="activeloadcase_exists" refer="loadcase_name_used_once">
+          <xs:selector xpath="activesettings"/><xs:field xpath="@activeloadcase"/>
+        </xs:keyref>
+        <xs:key name="FastenerPattern_name_used_once">
+          <xs:selector xpath="structure/FastenerPatterns/FastenerPattern"/><xs:field xpath="@name"/>
+        </xs:key>
+        <xs:keyref name="activeFastenerPattern_exists" refer="FastenerPattern_name_used_once">
+          <xs:selector xpath="activesettings"/><xs:field xpath="@activeFastenerPattern"/>
+        </xs:keyref>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="calculationtype" type="calculationtype" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="position">
+    <xs:all>
+      <xs:element name="activesettings" type="activesettings"/>
+      <xs:element name="loadcases" type="loadcases"/>
+      <xs:element name="structure" type="structure" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="calculationtype" type="calculationtype" use="required"/>
+    <xs:attribute name="positionnumber" type="xs:string"/>
+    <xs:attribute name="positiontitle" type="xs:string"/>
+  </xs:complexType>
+  <xs:simpleType name="calculationtype">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="NS-EN 1995-1-1, Section 6: Ultimate limit state design principles"/>
+      <xs:enumeration value="NS-EN 1995-1-1, Section 8: Fasteners"/>
+      <xs:enumeration value="Timber beam with opening"/>
+      <xs:enumeration value="Loads on Fastener Group"/>
+      <xs:enumeration value="NS-EN 1995-1-1, part 1-1, Section 3: Material properties"/>
+      <xs:enumeration value="NS-EN 1993, part 1-1"/>
+      <xs:enumeration value="NS-EN 1992, part 1-1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="activesettings">
+    <xs:attribute name="generation" type="generation"/>
+    <xs:attribute name="national_annex" type="national_annex"/>
+    <xs:attribute name="activeloadcase" type="xs:string"/>
+    <xs:attribute name="activematerial" type="xs:string"/>
+    <xs:attribute name="activematerial1" type="xs:string"/>
+    <xs:attribute name="activematerial2" type="xs:string"/>
+    <xs:attribute name="activematerialsteel" type="xs:string"/>
+    <xs:attribute name="activesection" type="xs:string"/>
+    <xs:attribute name="activesection1" type="xs:string"/>
+    <xs:attribute name="activesection2" type="xs:string"/>
+    <xs:attribute name="activesectionsteel" type="xs:string"/>
+    <xs:attribute name="activeFastenerPattern" type="xs:string"/>
+    <xs:attribute name="calculate_814_NA_DE" type="bool"/>
+  </xs:complexType>
+  <xs:simpleType name="generation">
+    <xs:annotation><xs:documentation>Eurocode generation; missing = 1. The library decides which combinations with the national annex are supported.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="1"/>
+      <xs:enumeration value="2"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="national_annex">
+    <xs:annotation><xs:documentation>Country code; missing = NO</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string"><xs:pattern value="[A-Z]{2}"/></xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="loadcases">
+    <xs:sequence><xs:element name="loadcase" type="loadcase" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="loadcase">
+    <xs:attribute name="name" type="xs:string" use="required"/>
+    <!-- section 6 -->
+    <xs:attribute name="F_xGk" type="force"/>
+    <xs:attribute name="F_xQk" type="force"/>
+    <xs:attribute name="F_xd" type="force"/>
+    <xs:attribute name="V_yGk" type="force"/>
+    <xs:attribute name="V_yQk" type="force"/>
+    <xs:attribute name="V_yd" type="force"/>
+    <xs:attribute name="V_zGk" type="force"/>
+    <xs:attribute name="V_zQk" type="force"/>
+    <xs:attribute name="V_zd" type="force"/>
+    <xs:attribute name="M_tGk" type="moment"/>
+    <xs:attribute name="M_tQk" type="moment"/>
+    <xs:attribute name="M_td" type="moment"/>
+    <xs:attribute name="M_zGk" type="moment"/>
+    <xs:attribute name="M_zQk" type="moment"/>
+    <xs:attribute name="M_zd" type="moment"/>
+    <xs:attribute name="alpha" type="angle"/>
+    <!-- all -->
+    <xs:attribute name="M_yGk" type="moment"/>
+    <xs:attribute name="M_yQk" type="moment"/>
+    <xs:attribute name="M_yd" type="moment"/>
+    <!-- fasteners and beam with opening -->
+    <xs:attribute name="F_hGk" type="force"/>
+    <xs:attribute name="F_hQk" type="force"/>
+    <xs:attribute name="F_hd" type="force"/>
+    <xs:attribute name="F_vGk" type="force"/>
+    <xs:attribute name="F_vQk" type="force"/>
+    <xs:attribute name="F_vd" type="force"/>
+    <xs:attribute name="F_axGk" type="force"/>
+    <xs:attribute name="F_axQk" type="force"/>
+    <xs:attribute name="F_axd" type="force"/>
+    <xs:attribute name="loadcenter_x" type="length"/>
+    <xs:attribute name="loadcenter_y" type="length"/>
+    <xs:attribute name="f_814" type="number"/>
+  </xs:complexType>
+
+  <!-- structure -->
+  <xs:complexType name="structure">
+    <xs:all>
+      <xs:element name="buckling" type="buckling" minOccurs="0"/>
+      <xs:element name="code_615" type="code_615" minOccurs="0"/>
+      <xs:element name="code_622" type="code_622" minOccurs="0"/>
+      <xs:element name="code_64" type="code_64" minOccurs="0"/>
+      <xs:element name="code_652" type="code_652" minOccurs="0"/>
+      <xs:element name="connection" type="connection" minOccurs="0"/>
+      <xs:element name="fastener" type="fastener" minOccurs="0"/>
+      <xs:element name="FastenerPatterns" type="FastenerPatterns" minOccurs="0"/>
+      <xs:element name="opening" type="opening" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="buckling">
+    <xs:attribute name="l_ky" type="length"/>
+    <xs:attribute name="l_kz" type="length"/>
+    <xs:attribute name="l_efy" type="length"/>
+    <xs:attribute name="l_efz" type="length"/>
+  </xs:complexType>
+  <xs:complexType name="code_615">
+    <xs:attribute name="type_615" type="type_615"/>
+    <xs:attribute name="a_615" type="length"/>
+    <xs:attribute name="l_615" type="length"/>
+    <xs:attribute name="l1_615" type="length"/>
+  </xs:complexType>
+  <xs:complexType name="code_622">
+    <xs:attribute name="h_622" type="length"/>
+  </xs:complexType>
+  <xs:complexType name="code_64">
+    <xs:attribute name="ConstructionType" type="ConstructionType"/>
+    <xs:attribute name="alpha_ap" type="angle"/>
+    <xs:attribute name="r_in" type="length"/>
+    <xs:attribute name="l_curve" type="length"/>
+    <xs:attribute name="t_lam" type="length"/>
+    <xs:attribute name="tapered_N" type="tapered_N"/>
+  </xs:complexType>
+  <xs:complexType name="code_652">
+    <xs:attribute name="endnotched" type="bool"/>
+    <xs:attribute name="endnotchedType" type="endnotchedType"/>
+    <xs:attribute name="h_ef" type="length"/>
+    <xs:attribute name="l_incl" type="length"/>
+    <xs:attribute name="x_652" type="length"/>
+  </xs:complexType>
+  <xs:simpleType name="type_615">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value=""/>
+      <xs:enumeration value="a"/>
+      <xs:enumeration value="b"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ConstructionType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="-"/>
+      <xs:enumeration value="Single tapered beam"/>
+      <xs:enumeration value="Double tapered beam"/>
+      <xs:enumeration value="Curved beam"/>
+      <xs:enumeration value="Pitched cambered beam"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="tapered_N">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="tension"/>
+      <xs:enumeration value="compression"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="endnotchedType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="6.11(a)"/>
+      <xs:enumeration value="6.11(b)"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="connection">
+    <xs:attribute name="connection1" type="membermaterial"/>
+    <xs:attribute name="connection2" type="membermaterial"/>
+    <xs:attribute name="connectionInsideLayers" type="integer"/>
+    <xs:attribute name="connectionInsideTolerance" type="length"/>
+    <xs:attribute name="bout1" type="length"/>
+    <xs:attribute name="cutleft1" type="cut"/>
+    <xs:attribute name="cutright1" type="cut"/>
+    <xs:attribute name="cutleft2" type="cut"/>
+    <xs:attribute name="cutright2" type="cut"/>
+    <xs:attribute name="cutleftsteel" type="cut"/>
+    <xs:attribute name="cutrightsteel" type="cut"/>
+    <xs:attribute name="angleleft1" type="angle"/>
+    <xs:attribute name="angleright1" type="angle"/>
+    <xs:attribute name="graindirection1" type="angle"/>
+    <xs:attribute name="angleleft2" type="angle"/>
+    <xs:attribute name="angleright2" type="angle"/>
+    <xs:attribute name="graindirection2" type="angle"/>
+    <xs:attribute name="angleleftsteel" type="angle"/>
+    <xs:attribute name="anglerightsteel" type="angle"/>
+    <xs:attribute name="graindirectionsteel" type="angle"/>
+    <xs:attribute name="lengthleft1" type="length"/>
+    <xs:attribute name="lengthright1" type="length"/>
+    <xs:attribute name="lengthleft2" type="length"/>
+    <xs:attribute name="lengthright2" type="length"/>
+    <xs:attribute name="lengthleftsteel" type="length"/>
+    <xs:attribute name="lengthrightsteel" type="length"/>
+    <xs:attribute name="Anet_pargrain1" type="Anet_pargrain"/>
+    <xs:attribute name="Anet_pargrain2" type="Anet_pargrain"/>
+  </xs:complexType>
+  <xs:simpleType name="membermaterial">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Timber"/>
+      <xs:enumeration value="Steel"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="cut">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="cut rect."/>
+      <xs:enumeration value="cut angle"/>
+      <xs:enumeration value="cut profile"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Anet_pargrain">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="f t,0,d"/>
+      <xs:enumeration value="f c,0,d"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="fastener">
+    <xs:attribute name="chosenFastener" type="chosenFastener" use="required"/>
+    <xs:attribute name="fastenerProducer" type="xs:string"/>
+    <xs:attribute name="fastenerProduct" type="xs:string"/>
+    <xs:attribute name="boltgrade" type="xs:string"/>
+    <xs:attribute name="washerProducer" type="xs:string"/>
+    <xs:attribute name="washerProduct" type="xs:string"/>
+    <xs:attribute name="fastener_d" type="length"/>
+    <xs:attribute name="fastener_ls" type="length"/>
+    <xs:attribute name="fastener_dh" type="length"/>
+    <xs:attribute name="alphaScrew" type="angle"/>
+    <xs:attribute name="numberOfFasteners" type="integer"/>
+    <xs:attribute name="calculateAsNail" type="bool"/>
+    <xs:attribute name="predrilled" type="bool"/>
+    <xs:attribute name="ignoreReqPredrilled" type="bool"/>
+    <xs:attribute name="screwWithWasher" type="bool"/>
+    <xs:attribute name="staggered1" type="bool"/>
+    <xs:attribute name="staggered2" type="bool"/>
+    <xs:attribute name="nailForm" type="nailForm"/>
+    <xs:attribute name="nailSurface" type="nailSurface"/>
+    <xs:attribute name="ShearConnector" type="ShearConnector"/>
+    <xs:attribute name="SplitRingtype" type="xs:string"/>
+    <xs:attribute name="ToothedPlatetype" type="xs:string"/>
+    <xs:attribute name="SharpMetalProducer" type="xs:string"/>
+    <xs:attribute name="SharpMetalProduct" type="xs:string"/>
+    <xs:attribute name="SplitRingdc" type="length"/>
+    <xs:attribute name="ToothedPlatedc" type="length"/>
+    <xs:attribute name="SharpMetalLength" type="length"/>
+    <xs:attribute name="ToothedPlatesides" type="integer"/>
+    <xs:attribute name="SharpMetalStripes" type="integer"/>
+  </xs:complexType>
+  <xs:simpleType name="chosenFastener">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Nail"/>
+      <xs:enumeration value="Bolt"/>
+      <xs:enumeration value="Dowel"/>
+      <xs:enumeration value="Screw"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="nailForm">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="round"/>
+      <xs:enumeration value="square / grooved"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="nailSurface">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="smooth"/>
+      <xs:enumeration value="non smooth"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ShearConnector">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="-"/>
+      <xs:enumeration value="Sharp Metal"/>
+      <xs:enumeration value="Split ring"/>
+      <xs:enumeration value="Toothed-plate"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="FastenerPatterns">
+    <xs:sequence><xs:element name="FastenerPattern" type="FastenerPattern" maxOccurs="unbounded"/></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FastenerPattern">
+    <xs:attribute name="name" type="xs:string" use="required"/>
+    <xs:attribute name="FastenerPatternUnits" type="FastenerPatternUnits"/>
+    <xs:attribute name="reactionforces" type="bool"/>
+    <xs:attribute name="FastenerPatternCoordinates" type="bool"/>
+    <xs:attribute name="coordinates" type="coordinates"/>
+    <xs:attribute name="FastenerPatternType1" type="FastenerPatternType"/>
+    <xs:attribute name="center_x1" type="number"/>
+    <xs:attribute name="center_y1" type="number"/>
+    <xs:attribute name="grid_alpha_11" type="number"/>
+    <xs:attribute name="grid_alpha_21" type="number"/>
+    <xs:attribute name="radial_diameter1" type="number"/>
+    <xs:attribute name="radial_items1" type="number"/>
+    <xs:attribute name="radial_alpha1" type="number"/>
+    <xs:attribute name="grid_x1" type="grid"/>
+    <xs:attribute name="grid_y1" type="grid"/>
+    <xs:attribute name="FastenerPatternType2" type="FastenerPatternType"/>
+    <xs:attribute name="center_x2" type="number"/>
+    <xs:attribute name="center_y2" type="number"/>
+    <xs:attribute name="grid_alpha_12" type="number"/>
+    <xs:attribute name="grid_alpha_22" type="number"/>
+    <xs:attribute name="radial_diameter2" type="number"/>
+    <xs:attribute name="radial_items2" type="number"/>
+    <xs:attribute name="radial_alpha2" type="number"/>
+    <xs:attribute name="grid_x2" type="grid"/>
+    <xs:attribute name="grid_y2" type="grid"/>
+    <xs:attribute name="FastenerPatternType3" type="FastenerPatternType"/>
+    <xs:attribute name="center_x3" type="number"/>
+    <xs:attribute name="center_y3" type="number"/>
+    <xs:attribute name="grid_alpha_13" type="number"/>
+    <xs:attribute name="grid_alpha_23" type="number"/>
+    <xs:attribute name="radial_diameter3" type="number"/>
+    <xs:attribute name="radial_items3" type="number"/>
+    <xs:attribute name="radial_alpha3" type="number"/>
+    <xs:attribute name="grid_x3" type="grid"/>
+    <xs:attribute name="grid_y3" type="grid"/>
+  </xs:complexType>
+  <xs:simpleType name="FastenerPatternUnits">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="mm"/>
+      <xs:enumeration value="cm"/>
+      <xs:enumeration value="m"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="FastenerPatternType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="-"/>
+      <xs:enumeration value="grid"/>
+      <xs:enumeration value="radial"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="grid">
+    <xs:annotation><xs:documentation>Distances separated by blanks, repeated ones as 4*100</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string"><xs:pattern value="false| *-?(\d+\.?\d*|\.\d+)(\*-?(\d+\.?\d*|\.\d+))?( +-?(\d+\.?\d*|\.\d+)(\*-?(\d+\.?\d*|\.\d+))?)* *"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="coordinates">
+    <xs:annotation><xs:documentation>Points x y separated by commas: 0 0, 0 -100</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string"><xs:pattern value="false| *-?(\d+\.?\d*|\.\d+) +-?(\d+\.?\d*|\.\d+) *(, *-?(\d+\.?\d*|\.\d+) +-?(\d+\.?\d*|\.\d+) *)*"/></xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="opening">
+    <xs:attribute name="openingtype" type="openingtype" use="required"/>
+    <xs:attribute name="opening_a" type="length"/>
+    <xs:attribute name="opening_hd" type="length"/>
+    <xs:attribute name="opening_e" type="length"/>
+    <xs:attribute name="opening_lv" type="length"/>
+    <xs:attribute name="opening_lA" type="length"/>
+    <xs:attribute name="opening_lz" type="length"/>
+    <xs:attribute name="opening_r" type="length"/>
+    <xs:attribute name="reinforcement" type="reinforcement"/>
+    <xs:attribute name="screwposition" type="screwposition"/>
+  </xs:complexType>
+  <xs:simpleType name="openingtype">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="circular"/>
+      <xs:enumeration value="rectangular"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="reinforcement">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="-"/>
+      <xs:enumeration value="interior"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="screwposition">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Bottom"/>
+      <xs:enumeration value="Bottom / Top"/>
+      <xs:enumeration value="Top"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- materials (steel and concrete: values as text, no example files yet) -->
+  <xs:complexType name="materials">
+    <xs:all>
+      <xs:element name="timber" minOccurs="0"><xs:complexType><xs:sequence>
+        <xs:element name="material" type="timbermaterial" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="steel" minOccurs="0"><xs:complexType><xs:sequence>
+        <xs:element name="material" type="steelmaterial" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="concrete" minOccurs="0"><xs:complexType><xs:sequence>
+        <xs:element name="material" type="concretematerial" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="timbermaterial">
+    <xs:sequence>
+      <xs:element name="values_c"><xs:complexType>
+        <xs:attribute name="f_mk" type="stress"/>
+        <xs:attribute name="f_t0k" type="stress"/>
+        <xs:attribute name="f_t90k" type="stress"/>
+        <xs:attribute name="f_c0k" type="stress"/>
+        <xs:attribute name="f_c90k" type="stress"/>
+        <xs:attribute name="f_vk" type="stress"/>
+        <xs:attribute name="f_rk" type="stress"/>
+        <xs:attribute name="E_m0mean" type="stress"/>
+        <xs:attribute name="E_m0k" type="stress"/>
+        <xs:attribute name="E_m90mean" type="stress"/>
+        <xs:attribute name="E_9005" type="stress"/>
+        <xs:attribute name="G_mean" type="stress"/>
+        <xs:attribute name="G_005" type="stress"/>
+        <xs:attribute name="G_rmean" type="stress"/>
+        <xs:attribute name="G_r05" type="stress"/>
+        <xs:attribute name="rho_k" type="density"/>
+        <xs:attribute name="rho_mean" type="density"/>
+      </xs:complexType></xs:element>
+      <xs:element name="values_d"><xs:complexType>
+        <xs:attribute name="f_md" type="stress"/>
+        <xs:attribute name="f_t0d" type="stress"/>
+        <xs:attribute name="f_t90d" type="stress"/>
+        <xs:attribute name="f_c0d" type="stress"/>
+        <xs:attribute name="f_c90d" type="stress"/>
+        <xs:attribute name="f_vd" type="stress"/>
+        <xs:attribute name="f_rd" type="stress"/>
+      </xs:complexType></xs:element>
+    </xs:sequence>
+    <xs:attribute name="material" type="xs:string"/>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+    <xs:attribute name="timbertype" type="timbertype"/>
+    <xs:attribute name="strengthclass" type="xs:string"/>
+    <xs:attribute name="serviceclass" type="serviceclass"/>
+    <xs:attribute name="loaddurationclass" type="loaddurationclass"/>
+    <xs:attribute name="gamma_M" type="number"/>
+    <xs:attribute name="k_mod" type="number"/>
+  </xs:complexType>
+  <xs:simpleType name="timbertype">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Solid timber"/>
+      <xs:enumeration value="Glued laminated timber"/>
+      <xs:enumeration value="CLT"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="serviceclass">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="1"/>
+      <xs:enumeration value="2"/>
+      <xs:enumeration value="3"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="loaddurationclass">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Permanent"/>
+      <xs:enumeration value="Long-term"/>
+      <xs:enumeration value="Medium-term"/>
+      <xs:enumeration value="Short-term"/>
+      <xs:enumeration value="Instantaneous"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="steelmaterial">
+    <xs:sequence>
+      <xs:element name="values"><xs:complexType>
+        <xs:attribute name="f_uk" type="xs:string"/>
+        <xs:attribute name="f_yk" type="xs:string"/>
+        <xs:attribute name="f_ud" type="xs:string"/>
+        <xs:attribute name="f_yd" type="xs:string"/>
+        <xs:attribute name="E" type="xs:string"/>
+        <xs:attribute name="G" type="xs:string"/>
+        <xs:attribute name="nu" type="xs:string"/>
+        <xs:attribute name="alpha_t" type="xs:string"/>
+      </xs:complexType></xs:element>
+    </xs:sequence>
+    <xs:attribute name="material" type="xs:string"/>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+    <xs:attribute name="steelcode" type="xs:string"/>
+    <xs:attribute name="steelgrade" type="xs:string"/>
+    <xs:attribute name="thicknessclass" type="xs:string"/>
+    <xs:attribute name="gamma_M0" type="xs:string"/>
+  </xs:complexType>
+  <xs:complexType name="concretematerial">
+    <xs:sequence>
+      <xs:element name="values"><xs:complexType>
+        <xs:attribute name="f_ck" type="xs:string"/>
+        <xs:attribute name="f_ckcube" type="xs:string"/>
+        <xs:attribute name="f_cm" type="xs:string"/>
+        <xs:attribute name="f_ctm" type="xs:string"/>
+        <xs:attribute name="f_ctk005" type="xs:string"/>
+        <xs:attribute name="f_ctk095" type="xs:string"/>
+        <xs:attribute name="E_cm" type="xs:string"/>
+        <xs:attribute name="epsilon_c1" type="xs:string"/>
+        <xs:attribute name="epsilon_cu1" type="xs:string"/>
+        <xs:attribute name="epsilon_c2" type="xs:string"/>
+        <xs:attribute name="epsilon_cu2" type="xs:string"/>
+        <xs:attribute name="epsilon_c3" type="xs:string"/>
+        <xs:attribute name="epsilon_cu3" type="xs:string"/>
+        <xs:attribute name="n" type="xs:string"/>
+        <xs:attribute name="alpha_cc" type="xs:string"/>
+        <xs:attribute name="alpha_ct" type="xs:string"/>
+        <xs:attribute name="f_cd" type="xs:string"/>
+        <xs:attribute name="f_ctd" type="xs:string"/>
+      </xs:complexType></xs:element>
+    </xs:sequence>
+    <xs:attribute name="material" type="xs:string"/>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+    <xs:attribute name="strengthclass_NS" type="xs:string"/>
+    <xs:attribute name="strengthclass_CEN" type="xs:string"/>
+    <xs:attribute name="exposureclass" type="xs:string"/>
+    <xs:attribute name="durabilityclass" type="xs:string"/>
+    <xs:attribute name="gamma_C" type="xs:string"/>
+  </xs:complexType>
+
+  <!-- sections -->
+  <xs:complexType name="sections">
+    <xs:all>
+      <xs:element name="timber" minOccurs="0"><xs:complexType><xs:sequence>
+        <xs:element name="section" type="timbersection" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="steel" minOccurs="0"><xs:complexType><xs:sequence>
+        <xs:element name="section" type="steelsection" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="timbersection">
+    <xs:sequence>
+      <xs:element name="geometry"><xs:complexType>
+        <xs:attribute name="h" type="length"/>
+        <xs:attribute name="b" type="length"/>
+      </xs:complexType></xs:element>
+      <xs:element name="cross_section_properties"><xs:complexType>
+        <xs:attribute name="A" type="area"/>
+        <xs:attribute name="W_y" type="sectionmodulus"/>
+        <xs:attribute name="W_z" type="sectionmodulus"/>
+        <xs:attribute name="I_y" type="inertia"/>
+        <xs:attribute name="I_z" type="inertia"/>
+        <xs:attribute name="I_t" type="inertia"/>
+        <xs:attribute name="i_y" type="length"/>
+        <xs:attribute name="i_z" type="length"/>
+      </xs:complexType></xs:element>
+    </xs:sequence>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+    <xs:attribute name="sectiontype" type="xs:string"/>
+  </xs:complexType>
+  <xs:complexType name="steelsection">
+    <xs:sequence>
+      <xs:element name="geometry"><xs:complexType>
+        <xs:attribute name="h" type="xs:string"/>
+        <xs:attribute name="b" type="xs:string"/>
+        <xs:attribute name="t_w" type="xs:string"/>
+        <xs:attribute name="t_f" type="xs:string"/>
+        <xs:attribute name="h_w" type="xs:string"/>
+        <xs:attribute name="d" type="xs:string"/>
+        <xs:attribute name="t" type="xs:string"/>
+        <xs:attribute name="r" type="xs:string"/>
+        <xs:attribute name="r_o" type="xs:string"/>
+        <xs:attribute name="r_i" type="xs:string"/>
+      </xs:complexType></xs:element>
+      <xs:element name="cross_section_properties"><xs:complexType>
+        <xs:attribute name="A" type="xs:string"/>
+        <xs:attribute name="A_m" type="xs:string"/>
+        <xs:attribute name="U" type="xs:string"/>
+        <xs:attribute name="U_o" type="xs:string"/>
+        <xs:attribute name="U_i" type="xs:string"/>
+        <xs:attribute name="U_m" type="xs:string"/>
+        <xs:attribute name="m_k" type="xs:string"/>
+        <xs:attribute name="g_k" type="xs:string"/>
+        <xs:attribute name="alpha_1" type="xs:string"/>
+        <xs:attribute name="alpha_2" type="xs:string"/>
+        <xs:attribute name="alpha_3" type="xs:string"/>
+        <xs:attribute name="alpha_4" type="xs:string"/>
+        <xs:attribute name="d_L" type="xs:string"/>
+        <xs:attribute name="w_1" type="xs:string"/>
+        <xs:attribute name="w_2" type="xs:string"/>
+        <xs:attribute name="w_3" type="xs:string"/>
+        <xs:attribute name="I_y" type="xs:string"/>
+        <xs:attribute name="I_z" type="xs:string"/>
+        <xs:attribute name="I_p" type="xs:string"/>
+        <xs:attribute name="W_el_y" type="xs:string"/>
+        <xs:attribute name="W_el_z" type="xs:string"/>
+        <xs:attribute name="W_pl_y" type="xs:string"/>
+        <xs:attribute name="W_pl_z" type="xs:string"/>
+        <xs:attribute name="i_y" type="xs:string"/>
+        <xs:attribute name="i_z" type="xs:string"/>
+        <xs:attribute name="i_p" type="xs:string"/>
+        <xs:attribute name="S_y" type="xs:string"/>
+        <xs:attribute name="S_z" type="xs:string"/>
+        <xs:attribute name="alpha_pl_y" type="xs:string"/>
+        <xs:attribute name="alpha_pl_z" type="xs:string"/>
+        <xs:attribute name="I_t0" type="xs:string"/>
+        <xs:attribute name="I_t" type="xs:string"/>
+      </xs:complexType></xs:element>
+      <xs:element name="shear_torsion_warping_properties"><xs:complexType>
+        <xs:attribute name="A_vy" type="xs:string"/>
+        <xs:attribute name="A_steg" type="xs:string"/>
+        <xs:attribute name="A_z" type="xs:string"/>
+        <xs:attribute name="A_vz" type="xs:string"/>
+        <xs:attribute name="I_omega" type="xs:string"/>
+        <xs:attribute name="W_omega" type="xs:string"/>
+        <xs:attribute name="omega_0" type="xs:string"/>
+        <xs:attribute name="omega_1" type="xs:string"/>
+        <xs:attribute name="omega_2" type="xs:string"/>
+        <xs:attribute name="omega_3" type="xs:string"/>
+        <xs:attribute name="omega_max" type="xs:string"/>
+        <xs:attribute name="S_omega_0" type="xs:string"/>
+        <xs:attribute name="S_omega_1" type="xs:string"/>
+        <xs:attribute name="S_omega_2" type="xs:string"/>
+        <xs:attribute name="S_omega_3" type="xs:string"/>
+        <xs:attribute name="S_omega_max" type="xs:string"/>
+      </xs:complexType></xs:element>
+      <xs:element name="capacity"><xs:complexType>
+        <xs:attribute name="N_pl_RK_S235" type="xs:string"/>
+        <xs:attribute name="V_pl_y_RK_S235" type="xs:string"/>
+        <xs:attribute name="V_pl_z_RK_S235" type="xs:string"/>
+        <xs:attribute name="M_el_y_Rk_S235" type="xs:string"/>
+        <xs:attribute name="M_el_z_Rk_S235" type="xs:string"/>
+        <xs:attribute name="M_pl_y_Rk_S235" type="xs:string"/>
+        <xs:attribute name="M_pl_z_Rk_S235" type="xs:string"/>
+      </xs:complexType></xs:element>
+      <xs:element name="buckling_cross_section_class"><xs:complexType>
+        <xs:attribute name="buckling_curve_y_S235-420" type="xs:string"/>
+        <xs:attribute name="buckling_curve_z_S235-420" type="xs:string"/>
+        <xs:attribute name="buckling_curve_y_S460" type="xs:string"/>
+        <xs:attribute name="buckling_curve_z_S460" type="xs:string"/>
+        <xs:attribute name="cross_section_class_bending_S235" type="xs:string"/>
+        <xs:attribute name="cross_section_class_compression_S235" type="xs:string"/>
+        <xs:attribute name="cross_section_class_bending_S355" type="xs:string"/>
+        <xs:attribute name="cross_section_class_compression_S355" type="xs:string"/>
+        <xs:attribute name="cross_section_class_bending_S460" type="xs:string"/>
+        <xs:attribute name="cross_section_class_compression_S460" type="xs:string"/>
+      </xs:complexType></xs:element>
+    </xs:sequence>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+    <xs:attribute name="sectiontype" type="xs:string"/>
+    <xs:attribute name="section" type="xs:string"/>
+    <xs:attribute name="steelcode" type="xs:string"/>
+  </xs:complexType>
+
+  <!-- values -->
+  <xs:simpleType name="bool">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="true"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="integer">
+    <xs:annotation><xs:documentation>Whole number or false</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string"><xs:pattern value="false|\d+"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="number">
+    <xs:annotation><xs:documentation>Number without unit or false</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="length">
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((mm|cm|m)\))?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="angle">
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((arcdeg|deg|rad)\))?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="force">
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((N|kN|MN)\))?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="moment">
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((N\*m|kN\*m|MN\*m|N\*mm|m\*kN|m\*N)\))?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="stress">
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((N/mm\^2|MPa|Pa|kN/m\^2)\))?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="density">
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((kg/m\^3)\))?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="area">
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((mm\^2|m\^2)\))?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="sectionmodulus">
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((mm\^3|m\^3)\))?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="inertia">
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((mm\^4|m\^4)\))?"/></xs:restriction>
+  </xs:simpleType>
+
 </xs:schema>
