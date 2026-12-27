@@ -41,7 +41,8 @@
 #   warnings           : warnings of the calculation, e.g. "Fastener too long"
 #                         (list); also shown on the component. An ERROR means the
 #                         result must not be used as it is
-#   versions           : Maple version and installation, then one line
+#   versions           : Maple version and installation, Eurocode
+#                         generation and national annex, then one line
 #                         per NODEMaple library: build time, Maple used
 #                         to build, Git commit, workbook loaded
 #   debug              : versions, header (inputs, parsed record counts) followed
@@ -132,12 +133,17 @@ def version_lines(raw, maple_root):
     Reads the REC|env lines NODEBridge:-Session prints first:
       REC|env|maple|<running Maple>
       REC|env|library|<lib>|<built>|<built with Maple>|<commit>|<workbook>
+    and the settings of the calculation from NODEBridge:-RunLoadcases:
+      REC|env|code|<Eurocode generation>|<national annex>
     raw=None (dry run) gives the Maple installation only."""
-    maple, libs = None, []
+    maple, code, libs = None, [], []
     for s in (raw or "").splitlines():
         p = s.strip().split("|")
         if p[:3] == ["REC", "env", "maple"] and len(p) >= 4:
             maple = p[3]
+        elif p[:3] == ["REC", "env", "code"] and len(p) >= 5:
+            code = ["Design code: Eurocode generation %s, national annex %s"
+                    % (p[3], p[4])]
         elif p[:3] == ["REC", "env", "library"] and len(p) >= 8:
             if p[4] == "no build stamp":
                 libs.append("%s: no build stamp (rebuild the library)" % p[3])
@@ -149,7 +155,7 @@ def version_lines(raw, maple_root):
     if not libs:
         libs = ["libraries: no version information - NODELibrary.Utils.maple "
                 "was built before the version stamp, rebuild it"]
-    return out + libs
+    return out + code + libs
 
 
 def _warn(msg):
