@@ -21,7 +21,7 @@ gamma_M := proc(MatConntype::string)
 	if MatConntype = "Solid timber" then
 		gamma_M := 1.25
 
-	elif MatConntype = "Glued laminated timber" or timbertype = "CLT" then
+	elif MatConntype = "Glued laminated timber" or MatConntype = "CLT" then
 		gamma_M := 1.15
 
     elif MatConntype = "Connections" then
