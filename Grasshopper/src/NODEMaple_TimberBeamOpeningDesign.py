@@ -30,9 +30,10 @@
 #   [ProjectParameters]   (opt) ---+
 #
 # Loads are the SECTION FORCES of the beam at an edge of the opening (F_vd and
-# M_yd of TimberConnectionLoads, or V_zd and M_yd of LoadDefinition): normally two loadcases, one
-# per edge. Their signs do not matter. Put "left" in the name of a loadcase at
-# the left edge; all others are drawn at the right edge.
+# M_yd of TimberConnectionLoads, or V_zd and M_yd of LoadDefinition):
+# normally two loadcases, one per edge. Their signs do not matter. Put "left"
+# in the name of a loadcase at the left edge; all others are drawn at the
+# right edge.
 #
 # Paste the whole file into one GHPython component. Name the component inputs
 # and outputs exactly as listed; inputs marked "list" need List Access.
@@ -67,7 +68,12 @@
 #                         NODEMaple settings file (%APPDATA%\NODEMaple\
 #                         settings.json), else the newest installed Maple
 # Outputs (same as the Timber Design Check):
+#   eta_max             : maximum utilization over all loadcases
+#   governing_loadcase  : name of the governing loadcase
+#   governing_code      : code of the governing check
 #   loadcase_list       : loadcase names in input order (index key for the trees)
+#   etamax_tree         : max eta per loadcase (-1 if none)
+#   code_tree           : governing check per loadcase
 #   eta_tree            : eta per executed check, sorted ascending
 #                         (branch i = loadcase i; governing check = last item)
 #   check_tree          : check code per eta:
@@ -77,17 +83,12 @@
 #                         FaxR       F_t,90,d on the screws (interior)
 #                         tau_max    shear peak at the opening (interior)
 #                         tau_efd    glue line of glued-in rods, 0 for screws
-#   etamax_tree         : max eta per loadcase (-1 if none)
-#   code_tree           : governing check per loadcase
-#   eta_max             : maximum utilization over all loadcases
-#   governing_loadcase  : name of the governing loadcase
-#   governing_code      : code of the governing check
-#   saved               : True if the XML file was written to xml_path
 #   error               : first error message of the run, or None
 #   warnings            : warnings of the calculation, e.g. "ERROR: Reinforcement
 #                         necessary, type: both" (list); also shown on the
 #                         component. An ERROR means the opening is not allowed
 #                         as it is, even if every eta is below 1
+#   saved               : True if the XML file was written to xml_path
 #   versions            : Maple version and installation, then one line
 #                         per NODEMaple library
 #   debug               : versions, header, the raw Maple output; in a dry run

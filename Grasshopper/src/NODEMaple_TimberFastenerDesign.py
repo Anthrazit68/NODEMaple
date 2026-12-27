@@ -85,18 +85,15 @@
 #                         NODEMaple settings file (%APPDATA%\NODEMaple\
 #                         settings.json), else the newest installed Maple
 # Outputs (same as the Timber Design Check):
-#   loadcase_list       : loadcase names in input order (index key for the trees)
-#   eta_tree            : eta per executed check, sorted ascending
-#                         (branch i = loadcase i; governing check = last item)
-#   check_tree          : check code per eta (812, 62net, ...)
-#   etamax_tree         : max eta per loadcase (-1 if none)
-#   code_tree           : governing check per loadcase
 #   eta_max             : maximum utilization over all loadcases
 #   governing_loadcase  : name of the governing loadcase
 #   governing_code      : code of the governing check
-#   saved               : True if the XML file was written to xml_path
-#                         (always False when write_file=False)
-#   error               : first error message of the run, or None
+#   loadcase_list       : loadcase names in input order (index key for the trees)
+#   etamax_tree         : max eta per loadcase (-1 if none)
+#   code_tree           : governing check per loadcase
+#   eta_tree            : eta per executed check, sorted ascending
+#                         (branch i = loadcase i; governing check = last item)
+#   check_tree          : check code per eta (812, 62net, ...)
 #   buildup             : shear planes, layer build-up and total thickness of
 #                         the connection, as in the sheet, e.g. "14 shearplanes:
 #                         2*40mm timber + ... = 569.0mm" (None in a dry run)
@@ -121,6 +118,13 @@
 #                         for the loadcases)
 #   distance_margin_any : distance_actual - distance_min_any (negative = too
 #                         small for some force direction)
+#   error               : first error message of the run, else the first
+#                         warning that is an ERROR, or None
+#   warnings            : warnings of the calculation, e.g. "Fastener too long"
+#                         (list); also shown on the component. An ERROR means the
+#                         result must not be used as it is
+#   saved               : True if the XML file was written to xml_path
+#                         (always False when write_file=False)
 #   versions            : Maple version and installation, then one line
 #                         per NODEMaple library: build time, Maple used
 #                         to build, Git commit, workbook loaded
@@ -509,6 +513,20 @@ def version_lines(raw, maple_root):
     return out + libs
 
 
+def show_warnings(raw, err):
+    """Warnings of the calculation -> (list of texts, error); each one is also
+    shown as an orange runtime message. NODEBridge:-RunLoadcases prints
+      REC|warn|<loadcase>|<level>: <text>   (each text once per run)
+    An "ERROR: ..." also becomes the error if the run itself reported none."""
+    found = [s.strip().split("|", 3)[3] for s in raw.splitlines()
+             if s.strip().startswith("REC|warn|") and s.count("|") >= 3]
+    for w in found:
+        _warn(w)
+    if err is None:
+        err = next((w for w in found if w.startswith("ERROR")), None)
+    return found, err
+
+
 def run_maple_script(script, maple_version=None, timeout=300):
     """Fresh cmaple per run (same contract as the other runners)."""
     import os, subprocess
@@ -642,7 +660,7 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
             versions = version_lines(None, _maple_root(maple_version))
         except Exception as e:
             versions = ["Maple: %s" % e]
-        return [names] + trees + [None, "", "", False, None, None, distance_tree] + \
+        return [names] + trees + [None, "", "", False, None, [], None, distance_tree] + \
                dist_trees + [versions,
                                   "\n".join(versions) + "\n\n"
                                   "DRY RUN (run=False): inputs accepted, nothing sent to Maple\n\n" + xml]
@@ -686,6 +704,7 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
         except OSError:
             pass
 
+    warnings, err = show_warnings(raw, err)      # after saving: a warning does not stop the file
     for i, name in enumerate(names):
         checks = sorted(lc_eta.get(name, []), key=lambda cv: (cv[1], cv[0]))
         trees[0].AddRange([v for _, v in checks], GH_Path(i))
@@ -705,14 +724,14 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
              % (", ".join(names), xml_path or "<none>", write_file, saved,
                 len(lc_max), summary["buildup"] or "-")) + raw
     return [names] + trees + [summary["etamax"], summary["governingloadcase"],
-                              summary["governingcode"], saved, err, summary["buildup"],
+                              summary["governingcode"], saved, err, warnings, summary["buildup"],
                               distance_tree] + dist_trees + [versions, debug]
 
 
 # --- Grasshopper: run the component (inputs/outputs named as above) ---
 if "ghenv" in globals():
     (loadcase_list, eta_tree, check_tree, etamax_tree, code_tree, eta_max,
-     governing_loadcase, governing_code, saved, error, buildup, distance_tree,
+     governing_loadcase, governing_code, saved, error, warnings, buildup, distance_tree,
      distance_names, distance_actual, distance_min, distance_min_any,
      distance_margin, distance_margin_any, versions, debug) = TimberFastenerDesign(
         project, conn, members, service_class, load_duration, fastener, washer, shearconn, patterns, loads,
