@@ -52,6 +52,14 @@
 # Inputs (same names as the Timber Design Check where they mean the same).
 # List Access only for members, patterns and loads - all other inputs are
 # Item Access; the runner stops with a message if one is set wrongly.
+#   xml_input           : optional: existing NODEMaple .xml file (section 8, one
+#                         position) to calculate instead of the connected design
+#                         inputs, with all outputs of a normal run. The other
+#                         design inputs (project ... calculate_814_NA_DE) are
+#                         then ignored with a warning. The file is only read;
+#                         write_file is ignored. A relative path starts at the
+#                         folder of the saved Grasshopper file.
+#                         Empty = use the design inputs
 #   project             : JSON from NODEMaple_ProjectParameters; project and
 #                         position data written into the XML (empty = none)
 #   conn                : connection, from TimberConnectionDefinition
@@ -459,6 +467,55 @@ def distance_lines(rows):
             % (label.get(m, m), n, a, lo, hi, st) for m, n, a, lo, hi, st in rows]
 
 
+CALCTYPE = "NS-EN 1995-1-1, Section 8: Fasteners"
+
+
+def from_canvas_folder(path):
+    """Relative path -> full path, seen from the folder of the Grasshopper file."""
+    import os
+    if os.path.isabs(path):
+        return path
+    doc = ghenv.Component.OnPingDocument()
+    gh_file = doc.FilePath if doc is not None else None
+    if not gh_file:
+        _fail("xml_input: save the Grasshopper file first - the relative path %s "
+              "starts at its folder" % path)
+    return os.path.normpath(os.path.join(os.path.dirname(str(gh_file)), path))
+
+
+def read_xml_input(path):
+    """Check an existing NODEMaple XML file -> (text, loadcase names in file
+    order, steel member "1" | "2" | None). Stops with a message if this runner
+    cannot calculate the file."""
+    import os
+    import xml.etree.ElementTree as ET
+    if not os.path.isfile(path):
+        _fail("xml_input: file not found: %s" % path)
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+        root = ET.fromstring(data)
+    except (OSError, ET.ParseError) as e:
+        _fail("xml_input: cannot read %s: %s" % (path, e))
+    # a position is a calculation element with loadcases (the outer
+    # calculation element only groups the positions of one type)
+    pos = [c for c in root.iter("calculation") if c.find("loadcases") is not None]
+    mine = [c for c in pos if c.get("calculationtype") == CALCTYPE]
+    if not mine:
+        found = sorted(set(c.get("calculationtype") or "?" for c in pos))
+        _fail("xml_input: this runner calculates \"%s\"; the file has: %s"
+              % (CALCTYPE, "; ".join(found) or "no calculation"))
+    if len(mine) > 1:
+        _fail("xml_input: the file has %d fastener positions (%s) - export one "
+              "position per file" % (len(mine), ", ".join(c.get("positionnumber") or "?" for c in mine)))
+    names = [lc.get("name") for lc in mine[0].find("loadcases").findall("loadcase")]
+    if not names:
+        _fail("xml_input: the file has no loadcases")
+    con = mine[0].find("structure/connection")
+    steel = [k for k in ("1", "2") if con is not None and con.get("connection" + k) == "Steel"]
+    return data.decode("utf-8", "replace"), names, steel[0] if steel else None
+
+
 def _maple_root(maple_version):
     """Maple installation to start (backlog #17): the maple_version input if
     connected, else "maple_version" in the NODEMaple settings file
@@ -551,7 +608,7 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
                          washer, shearconn, patterns, loads, netsection,
                          active_pattern=1, calculate_814_NA_DE=True,
                          xml_path="", write_file=False, run=False,
-                         maple_version=None):
+                         maple_version=None, xml_input=None):
     import os, json, shutil, tempfile
     from Grasshopper import DataTree
     from Grasshopper.Kernel.Data import GH_Path
@@ -565,7 +622,7 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
                    ("shearconn", shearconn), ("netsection", netsection),
                    ("active_pattern", active_pattern), ("calculate_814_NA_DE", calculate_814_NA_DE),
                    ("xml_path", xml_path), ("write_file", write_file), ("run", run),
-                   ("maple_version", maple_version))
+                   ("maple_version", maple_version), ("xml_input", xml_input))
     wrong = [n for n, v in item_inputs if _is_list(v)]
     if wrong:
         _fail("Set these inputs to Item Access: " + ", ".join(wrong))
@@ -574,87 +631,106 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
     if wrong:
         _fail("Set these inputs to List Access: " + ", ".join(wrong))
 
-    # The input components pass JSON text (Grasshopper shows a Python dict
-    # as its keys only); read it back. Unconnected optional blocks stay None.
-    def _load(v, name):
-        if v is None or isinstance(v, dict):
-            return v
-        txt = str(v).strip()
-        if not txt:
-            return None
-        try:
-            return json.loads(txt)
-        except ValueError:
-            _fail("%s input is not valid JSON - connect it to the %s output" % (name, name))
-    conn, fastener = _load(conn, "conn"), _load(fastener, "fastener")
-    washer, shearconn = _load(washer, "washer"), _load(shearconn, "shearconn")
-    netsection = _load(netsection, "netsection")
-    members = [_load(m, "members") for m in (members or [])]
-    patterns = [_load(x, "pattern") for x in (patterns or [])]
-    loads = [_load(x, "load") for x in (loads or [])]
-    if conn is None:
-        _fail("conn missing - connect TimberConnectionDefinition")
-    if fastener is None:
-        _fail("fastener missing - connect TimberFastenerInput")
-
-    # unconnected inputs arrive as None
-    active_pattern = active_pattern or 1
-    calculate_814_NA_DE = True if calculate_814_NA_DE is None else bool(calculate_814_NA_DE)
     xml_path = "" if xml_path is None else str(xml_path).strip()
     write_file, run = bool(write_file), bool(run)
     maple_version = str(maple_version).strip() if maple_version else None
-
-    P = {}
-    if project is not None and str(project).strip():
-        try:
-            P = json.loads(str(project))
-        except ValueError:
-            _fail("project input is not valid JSON")
-    P = dict((k, str(P.get(k, "") or "")) for k in
-             ("project_number", "project_title", "client", "position_number", "position_text"))
-
-    service_class = "" if service_class is None else str(service_class).strip()
-    load_duration = "" if load_duration is None else str(load_duration).strip()
-    if service_class not in ("1", "2", "3"):
-        _fail("service_class must be 1, 2 or 3, got %r" % service_class)
-    if not load_duration:
-        _fail("load_duration missing (e.g. Short-term)")
-    env = {"service_class": service_class, "load_duration_class": load_duration}
-
     trees = [DataTree[object]() for _ in range(4)]   # eta, check, etamax, code
     distance_tree = DataTree[object]()
     dist_trees = [DataTree[object]() for _ in range(6)]   # names, actual, min, min any, margins
-    if members is None or len(list(members)) != 2:
-        _fail("Runner needs exactly 2 member objects.")
-    if washer is not None and fastener["type"] not in ("Bolt", "Screw"):
-        # as in the sheet, where the washer fields are disabled for these
-        _warn("Washer ignored: a %s takes no washer (bolts and screws only)."
-              % fastener["type"].lower())
-        washer = None
-    if washer is None and fastener["type"] == "Bolt":
-        _fail("A bolt needs a washer - connect TimberFastenerWasher (the bolt's "
-              "axial capacity comes from the washer, as in the Maple sheet).")
-    if (fastener["type"] == "Bolt" and fastener["producer"] == "ISO 4014"
-            and not fastener.get("bolt_grade")):
-        _fail("An ISO 4014 bolt needs a bolt grade - connect bolt_grade of "
-              "TimberFastenerInput, e.g. \"8.8\" (list: BoltGradeDefinitions). "
-              "The fastener database holds no strength for these bolts.")
-    if run and write_file and not xml_path:
-        _fail("xml_path missing (required because write_file=True)")
-    loads = list(loads)
-    members = list(members)
-    seen = set()
-    for lc in loads:                                   # a repeated name would overwrite
-        if lc["name"] in seen:                         # the other loadcase in Maple
-            _fail("Loadcase name %r is used more than once - give each "
-                  "TimberConnectionLoads its own loadcase_name." % lc["name"])
-        seen.add(lc["name"])
-    xml = fastener_xml(conn, env, members, fastener, washer, shearconn,
-                       list(patterns), loads, netsection,
-                       active_pattern, calculate_814_NA_DE,
-                       position=(P["position_number"], P["position_text"]),
-                       project=(P["project_number"], P["project_title"], P["client"]))
-    names = [lc["name"] for lc in loads]               # input order
+    xml_input = "" if xml_input is None else str(xml_input).strip().strip('"')
+    if xml_input:
+        ignored = [n for n, v in (("project", project), ("conn", conn), ("members", members),
+                   ("service_class", service_class), ("load_duration", load_duration),
+                   ("fastener", fastener), ("washer", washer), ("shearconn", shearconn),
+                   ("patterns", patterns), ("loads", loads), ("netsection", netsection),
+                   ("active_pattern", active_pattern), ("calculate_814_NA_DE", calculate_814_NA_DE))
+                   if v is not None and v != "" and not (_is_list(v) and all(x is None for x in v))]
+        if ignored:
+            _warn("xml_input is connected: the file is calculated, these inputs are ignored: "
+                  + ", ".join(ignored))
+        if write_file:                                 # never delete or overwrite: xml_path may be the input
+            _warn("write_file ignored: xml_input is already an XML file")
+            write_file = False
+        xml_input = from_canvas_folder(xml_input)
+        xml, names, steel = read_xml_input(xml_input)
+    else:
+        # The input components pass JSON text (Grasshopper shows a Python dict
+        # as its keys only); read it back. Unconnected optional blocks stay None.
+        def _load(v, name):
+            if v is None or isinstance(v, dict):
+                return v
+            txt = str(v).strip()
+            if not txt:
+                return None
+            try:
+                return json.loads(txt)
+            except ValueError:
+                _fail("%s input is not valid JSON - connect it to the %s output" % (name, name))
+        conn, fastener = _load(conn, "conn"), _load(fastener, "fastener")
+        washer, shearconn = _load(washer, "washer"), _load(shearconn, "shearconn")
+        netsection = _load(netsection, "netsection")
+        members = [_load(m, "members") for m in (members or [])]
+        patterns = [_load(x, "pattern") for x in (patterns or [])]
+        loads = [_load(x, "load") for x in (loads or [])]
+        if conn is None:
+            _fail("conn missing - connect TimberConnectionDefinition")
+        if fastener is None:
+            _fail("fastener missing - connect TimberFastenerInput")
+
+        # unconnected inputs arrive as None
+        active_pattern = active_pattern or 1
+        calculate_814_NA_DE = True if calculate_814_NA_DE is None else bool(calculate_814_NA_DE)
+
+        P = {}
+        if project is not None and str(project).strip():
+            try:
+                P = json.loads(str(project))
+            except ValueError:
+                _fail("project input is not valid JSON")
+        P = dict((k, str(P.get(k, "") or "")) for k in
+                 ("project_number", "project_title", "client", "position_number", "position_text"))
+
+        service_class = "" if service_class is None else str(service_class).strip()
+        load_duration = "" if load_duration is None else str(load_duration).strip()
+        if service_class not in ("1", "2", "3"):
+            _fail("service_class must be 1, 2 or 3, got %r" % service_class)
+        if not load_duration:
+            _fail("load_duration missing (e.g. Short-term)")
+        env = {"service_class": service_class, "load_duration_class": load_duration}
+
+        if members is None or len(list(members)) != 2:
+            _fail("Runner needs exactly 2 member objects.")
+        if washer is not None and fastener["type"] not in ("Bolt", "Screw"):
+            # as in the sheet, where the washer fields are disabled for these
+            _warn("Washer ignored: a %s takes no washer (bolts and screws only)."
+                  % fastener["type"].lower())
+            washer = None
+        if washer is None and fastener["type"] == "Bolt":
+            _fail("A bolt needs a washer - connect TimberFastenerWasher (the bolt's "
+                  "axial capacity comes from the washer, as in the Maple sheet).")
+        if (fastener["type"] == "Bolt" and fastener["producer"] == "ISO 4014"
+                and not fastener.get("bolt_grade")):
+            _fail("An ISO 4014 bolt needs a bolt grade - connect bolt_grade of "
+                  "TimberFastenerInput, e.g. \"8.8\" (list: BoltGradeDefinitions). "
+                  "The fastener database holds no strength for these bolts.")
+        if run and write_file and not xml_path:
+            _fail("xml_path missing (required because write_file=True)")
+        loads = list(loads)
+        members = list(members)
+        seen = set()
+        for lc in loads:                                   # a repeated name would overwrite
+            if lc["name"] in seen:                         # the other loadcase in Maple
+                _fail("Loadcase name %r is used more than once - give each "
+                      "TimberConnectionLoads its own loadcase_name." % lc["name"])
+            seen.add(lc["name"])
+        xml = fastener_xml(conn, env, members, fastener, washer, shearconn,
+                           list(patterns), loads, netsection,
+                           active_pattern, calculate_814_NA_DE,
+                           position=(P["position_number"], P["position_text"]),
+                           project=(P["project_number"], P["project_title"], P["client"]))
+        names = [lc["name"] for lc in loads]               # input order
+        steel = [k for k in ("1", "2") if conn["material" + k] == "Steel"]
+        steel = steel[0] if steel else None
     if not run:
         try:
             versions = version_lines(None, _maple_root(maple_version))
@@ -674,20 +750,25 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
             pass
     fd, tmp = tempfile.mkstemp(prefix="NODEMaple_fastener_", suffix=".xml")
     os.close(fd)
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(xml)
+    if xml_input:                                      # a copy: the import writes a .log file beside it
+        shutil.copyfile(xml_input, tmp)
+    else:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(xml)
     fwd = tmp.replace("\\", "/").replace('"', '\\"')
     script = "\n".join([
         "kernelopts(printbytes=false):", "interface(prettyprint=0):", "with(Units[Simple]):",
         "if not type(NODEBridge, `module`) then",
         '    printf("ERR|NODEBridge not found - rebuild NODELibrary.Utils.maple\\n"):',
         "else",
-        '    NODEBridge:-RunXML("%s", "NS-EN 1995-1-1, Section 8: Fasteners"):' % fwd,
+        '    NODEBridge:-RunXML("%s", "%s"):' % (fwd, CALCTYPE),
         "end if:", "quit:", ""])
     try:
         raw = run_maple_script(script, maple_version)
     finally:
         try:
+            if os.path.exists(tmp[:-4] + ".log"):      # import log of the temporary file
+                os.remove(tmp[:-4] + ".log")
             if not write_file:
                 os.remove(tmp)
         except OSError:
@@ -712,16 +793,15 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
         trees[2].AddRange([lc_max.get(name, -1.0)], GH_Path(i))
         trees[3].AddRange([lc_code.get(name, "")], GH_Path(i))
         distance_tree.AddRange(distance_lines(lc_dist.get(name, [])), GH_Path(i))
-    steel = [k for k in ("1", "2") if conn["material" + k] == "Steel"]
-    summ = distance_summary(names, lc_dist, steel[0] if steel else None)
+    summ = distance_summary(names, lc_dist, steel)
     for m in ("1", "2"):
         rows = summ.get(m, [])
         for j, tr in enumerate(dist_trees):
             tr.AddRange([r[j] for r in rows], GH_Path(int(m) - 1))
     versions = version_lines(raw, _maple_root(maple_version))
-    debug = "\n".join(versions) + "\n\n" + ("loadcases: %s\nxml_path : %s (write_file=%s, saved=%s)\n"
+    debug = "\n".join(versions) + "\n\n" + ("xml_input: %s\nloadcases: %s\nxml_path : %s (write_file=%s, saved=%s)\n"
              "%d loadcase(s) calculated\nbuildup  : %s\n\n"
-             % (", ".join(names), xml_path or "<none>", write_file, saved,
+             % (xml_input or "<none>", ", ".join(names), xml_path or "<none>", write_file, saved,
                 len(lc_max), summary["buildup"] or "-")) + raw
     return [names] + trees + [summary["etamax"], summary["governingloadcase"],
                               summary["governingcode"], saved, err, warnings, summary["buildup"],
@@ -736,4 +816,4 @@ if "ghenv" in globals():
      distance_margin, distance_margin_any, versions, debug) = TimberFastenerDesign(
         project, conn, members, service_class, load_duration, fastener, washer, shearconn, patterns, loads,
         netsection, active_pattern, calculate_814_NA_DE, xml_path, write_file, run,
-        maple_version)
+        maple_version, globals().get("xml_input"))     # a component without this input still works
