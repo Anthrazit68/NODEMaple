@@ -19,6 +19,11 @@ savelib('NODEFunctions', target):
 $include "Tools/NODEPresentation.mm"
 savelib('NODEPresentation', target):
 
+$include "Tools/Create_NODEXMLSchema.mm"
+CreateXMLSchema("NODEMaple.xsd", "Tools/Data_NODEXMLSchema.mm"):
+$include "Tools/NODEXMLSchema.mm"
+savelib('NODEXMLSchema', target):
+
 $include "Tools/NODEXML.mm"
 savelib('NODEXML', target):
 

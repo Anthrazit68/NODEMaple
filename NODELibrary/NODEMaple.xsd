@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Schema of the NODEMaple XML files (backlog #32). Check files with Check-XML.ps1.
+  The build of NODELibrary.Utils reads this file for the warning on import:
+  rebuild Utils after a change.
 
   Values with units are text as Maple writes them: 12.5*Units:-Unit(kN).
   A plain number is allowed (Maple writes 0 without unit), and "false" is a
@@ -708,34 +710,34 @@
   </xs:simpleType>
   <xs:simpleType name="number">
     <xs:annotation><xs:documentation>Number without unit or false</xs:documentation></xs:annotation>
-    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?"/></xs:restriction>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?"/></xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="length">
-    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((mm|cm|m)\))?"/></xs:restriction>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\*Units:-Unit\((mm|cm|m)\))?"/></xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="angle">
-    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((arcdeg|deg|rad)\))?"/></xs:restriction>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\*Units:-Unit\((arcdeg|deg|rad)\))?"/></xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="force">
-    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((N|kN|MN)\))?"/></xs:restriction>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\*Units:-Unit\((N|kN|MN)\))?"/></xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="moment">
-    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((N\*m|kN\*m|MN\*m|N\*mm|m\*kN|m\*N)\))?"/></xs:restriction>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\*Units:-Unit\((N\*m|kN\*m|MN\*m|N\*mm|m\*kN|m\*N)\))?"/></xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="stress">
-    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((N/mm\^2|MPa|Pa|kN/m\^2)\))?"/></xs:restriction>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\*Units:-Unit\((N/mm\^2|MPa|Pa|kN/m\^2)\))?"/></xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="density">
-    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((kg/m\^3)\))?"/></xs:restriction>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\*Units:-Unit\((kg/m\^3)\))?"/></xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="area">
-    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((mm\^2|m\^2)\))?"/></xs:restriction>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\*Units:-Unit\((mm\^2|m\^2)\))?"/></xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="sectionmodulus">
-    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((mm\^3|m\^3)\))?"/></xs:restriction>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\*Units:-Unit\((mm\^3|m\^3)\))?"/></xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="inertia">
-    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+\-]?\d+)?(\*Units:-Unit\((mm\^4|m\^4)\))?"/></xs:restriction>
+    <xs:restriction base="xs:string"><xs:pattern value="false|-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\*Units:-Unit\((mm\^4|m\^4)\))?"/></xs:restriction>
   </xs:simpleType>
 
 </xs:schema>

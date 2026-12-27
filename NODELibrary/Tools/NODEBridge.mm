@@ -584,12 +584,22 @@ NODEBridge := module()
 	# Whole XML run; every error ends as one ERR line instead of a Maple error.
 	# --------------------------------------------------------------------------
 	RunXML := proc(filename::string, calculationtype::string)
+		global WhateverYouNeed;
+		local msg, schema;
 		try
 			Session(calculationtype);
 			ImportXML(filename);
 			RunLoadcases();
 		catch:
-			printf("ERR|%s\n", StringTools:-FormatMessage(lastexception[2..-1]));
+			msg := StringTools:-FormatMessage(lastexception[2..-1]);
+			# the import can stop on a value the schema check has pointed out: show both
+			if type(WhateverYouNeed, table) and type(WhateverYouNeed["logs"], table) then
+				schema := WhateverYouNeed["logs"]["XMLSchema"];
+				if type(schema, string) and schema <> "" and searchtext(schema, msg) = 0 then
+					msg := cat(msg, " - ", schema)
+				end if;
+			end if;
+			printf("ERR|%s\n", msg);
 			return false;
 		end try;
 		return true;
