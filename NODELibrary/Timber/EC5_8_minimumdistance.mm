@@ -480,10 +480,10 @@ calculate_amin_max := proc()
 		if assigned(materialdataAll[part]["rho_k"]) then
 			rho_k[part] := materialdataAll[part]["rho_k"]
 		end if;
-		if assigned(materialdataAll[part]["b"]) then
+		if assigned(sectiondataAll[part]["b"]) then
 			t[part] := sectiondataAll[part]["b"]
 		end if;
-		if assigned(materialdataAll[part]["h"]) then
+		if assigned(sectiondataAll[part]["h"]) then
 			h[part] := sectiondataAll[part]["h"]
 		end if;
 	end do;

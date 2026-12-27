@@ -205,6 +205,8 @@ NODETimberGUI := module()
                 results["A_622"] := eval(WhateverYouNeed["sectiondata"]["b"] * structure["code_622"]["h_622"])
             end if;
 
+            NODETimberEN1995:-checkCLT(WhateverYouNeed);		# backlog #30
+
             # 6.4 k-factors (k_m_alpha, k_r, k_l, k_p, k_vol, k_dis) - computed
             # in the calculation (backlog #10). Previously only
             # ReadComponentsSpecific_EC5_6 computed them, and only for the
@@ -703,6 +705,7 @@ NODETimberGUI := module()
             fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];	# the table may have been created just now
 
             checkServiceclass(WhateverYouNeed);	# Annex
+            checkCLT(WhateverYouNeed);			# Annex, backlog #30
 
             # geometry dependent routines will not be run when calculating all loadcases
             # calculating number of shearplanes, thickness, number of timber layers in connection	
@@ -1314,6 +1317,7 @@ NODETimberGUI := module()
         # calculating number of shearplanes, thickness, number of timber layers in connection	
 
         try
+            checkCLT(WhateverYouNeed);		# backlog #30
             checkOpeningGeometry(WhateverYouNeed);		# needed for calculatingAllLoadcases as well
             if MASTERALARM(warnings) = true then
                 return

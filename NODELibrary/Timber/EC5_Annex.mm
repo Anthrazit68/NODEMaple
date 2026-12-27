@@ -259,6 +259,32 @@ AnnexA := proc()
 end proc:
 
 
+checkCLT := proc(WhateverYouNeed::table)
+	description "warn if a timber member is CLT, which is calculated as a solid section (backlog #30)";
+	local part, isCLT, structure;
+
+	isCLT := false;
+
+	if WhateverYouNeed["calculations"]["calculationtype"] = "NS-EN 1995-1-1, Section 8: Fasteners" then
+		structure := WhateverYouNeed["calculations"]["structure"];
+		for part in ["1", "2"] do
+			if structure["connection"][cat("connection", part)] = "Timber"
+				and WhateverYouNeed["materialdataAll"][part]["timbertype"] = "CLT" then
+				isCLT := true
+			end if;
+		end do;
+	else
+		isCLT := evalb(WhateverYouNeed["materialdata"]["timbertype"] = "CLT")
+	end if;
+
+	if isCLT then		# level -2: recorded, no popup at every calculation
+		Alert("CLT: cross layers and rolling shear are not considered", WhateverYouNeed["warnings"], -2)
+	end if;
+
+	return NULL
+end proc:
+
+
 checkServiceclass := proc(WhateverYouNeed::table)
 	description "check fastener serviceclass against connection serviceclass";
 	local timber, serviceclass, warnings;
