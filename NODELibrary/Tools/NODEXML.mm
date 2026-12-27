@@ -415,7 +415,7 @@ NODEXML := module()
 		description "Import from XML file";
 		uses DocumentTools;
 		local var_projectdata, xmldata, materials, sections, material, componentVariables, warnings, calculationtype;
-		local i, counter, rqdata, projectdata, successful, logXMLImport;
+		local i, counter, rqdata, projectdata, successful, logXMLImport, activesettings;
 
 		material := WhateverYouNeed["material"];
 		componentVariables := WhateverYouNeed["componentvariables"];
@@ -451,6 +451,18 @@ NODEXML := module()
 		if successful = false then
 			return successful
 		end if;
+
+		# Eurocode generation and national annex: fill in missing settings, refuse the file
+		# before anything is stored if the combination is not supported
+		for counter from 1 to numelems(rqdata) do
+			if rqdata[counter][1] = "calculations" and type(eval(xmldata[counter]), table)
+				and type(eval(xmldata[counter]["activesettings"]), table) then
+				activesettings := eval(xmldata[counter]["activesettings"]);		# same table, not its name
+				if not CheckCodeContext(activesettings, warnings) then
+					return false
+				end if;
+			end if;
+		end do;
 
 		# read data
 		for counter from 1 to numelems(rqdata) do

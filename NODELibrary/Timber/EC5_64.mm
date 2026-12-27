@@ -45,7 +45,7 @@ EC5_643 := proc()
 
 	# check shear
 	# (6.13)
-	kcr := k_cr(timbertype);
+	kcr := k_cr(timbertype, WhateverYouNeed);
 	
 	# EC5_617();						# check shear
 	tau_d_64 := convert(max(evalf(1.5 * V_yd / (kcr * A)), evalf(1.5 * V_zd / (kcr * A))), 'units', 'MPa');	

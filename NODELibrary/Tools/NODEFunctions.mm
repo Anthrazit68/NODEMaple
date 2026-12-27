@@ -19,7 +19,7 @@ NODEFunctions := module()
 	option package;
 	uses Units[Simple], DocumentTools;
 	
-	export Alert, CalculateAllLoadcases, ComponentExists, ConvertUnitfree, disableTextAreaEtaMax, ExcelFileInOut, HighlightResults, IsHeadless, isNumericVariable, isNumericValue,
+	export Alert, CalculateAllLoadcases, CheckCodeContext, ComponentExists, ConvertUnitfree, disableTextAreaEtaMax, ExcelFileInOut, HighlightResults, IsHeadless, isNumericVariable, isNumericValue,
 			LibInitCommon, MASTERALARM, Materials, MaterialChanged, maxIndexTable, ModifyComboVariables, ModifyLoadcases, PrintAlert, ProcessLoadcasesFromFile, ReadComponentsCommon,
 			ReadComponentsCommon_TimberGUI, ResetComponent, ResetWarnings, Restoresettings, round2, SectionChanged, SetComboBoxValues, Storesettings, SetVisibilityTextAreaLoads,
 			SortStructuralnames, StoredsettingsToComponents, SyncSliderWithTextArea, WriteLoadsToDocument, Segment2Arrow, Write_eta, Write_eta2, WriteValueToComponent;
@@ -68,6 +68,36 @@ NODEFunctions := module()
 
 		NODEPresentation:-RenderAlert(msg, opts, level, isnew, warnings);
 		return NULL
+	end proc:
+
+
+	CheckCodeContext := proc(activesettings::table, warnings::table)::boolean;
+		description "Eurocode generation and national annex: fill in missing settings, refuse unsupported combinations";
+		# Backlog #12/#13. Settings are strings: generation "1" / "2", national_annex "NO", ...
+		# Files and sheets saved before the settings existed: 1st generation, Norwegian annex.
+		local supported, i;
+
+		supported := {["1", "NO"]};		# [generation, national annex]
+
+		if not assigned(activesettings["generation"]) then
+			activesettings["generation"] := "1"
+		end if;
+		if not assigned(activesettings["national_annex"]) then
+			activesettings["national_annex"] := "NO"
+		end if;
+		for i in ["generation", "national_annex"] do
+			if not type(activesettings[i], 'string') then
+				activesettings[i] := convert(activesettings[i], 'string')
+			end if;
+		end do;
+
+		if member([activesettings["generation"], activesettings["national_annex"]], supported) then
+			return true
+		end if;
+
+		Alert(cat("Eurocode generation ", activesettings["generation"], " with national annex ", activesettings["national_annex"],
+			" is not supported. Supported: generation 1 with national annex NO"), warnings, 5);
+		return false
 	end proc:
 
 
@@ -260,8 +290,8 @@ NODEFunctions := module()
 		warnings := WhateverYouNeed["warnings"];
 
 		# NS-EN 1990, tabell NA.A1.2(A)
-		gamma_G := NODELoadsAnnex:-Value("EN 1990", "gamma_G", "Loads");
-		gamma_Q := NODELoadsAnnex:-Value("EN 1990", "gamma_Q", "Loads");
+		gamma_G := NODELoadsAnnex:-Value("EN 1990", "gamma_G", "Loads", WhateverYouNeed);
+		gamma_Q := NODELoadsAnnex:-Value("EN 1990", "gamma_Q", "Loads", WhateverYouNeed);
 
 		if ComponentExists("TextArea_gamma_G") then
 			SetProperty("TextArea_gamma_G", 'value', gamma_G)
@@ -905,7 +935,15 @@ NODEFunctions := module()
 		calculations["loadvariables"] := loadvariables;
 		calculations["suppress_gui"] := false;
 		calculations["calculatingAllLoadcases"] := false;
-		calculations["code"] := "norwegian";
+
+		# default generation and national annex; after restore and XML import
+		# StoredsettingsToComponents writes the stored values to the same fields
+		CheckCodeContext(activesettings, warnings);
+		for i in ["generation", "national_annex"] do
+			if ComponentExists(cat("TextArea_", i)) then
+				SetProperty(cat("TextArea_", i), 'value', activesettings[i])
+			end if;
+		end do;
 
 		results["eta"] := eta;		
 		results["usedcode"] := usedcode;

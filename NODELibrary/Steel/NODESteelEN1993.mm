@@ -67,20 +67,10 @@ NODESteelEN1993 := module()
 		nu := eval(NODESteelMaterial:-Property1({steelgrade, steelcode}, "nu"));
 		alpha_t := eval(NODESteelMaterial:-Property1({steelgrade, steelcode}, "alpha_t"));
 
-		if WhateverYouNeed["calculations"]["code"] = "norwegian" then
-
-			# NS-EN 1993-1-1 2005 NA.6.1(1)2B (buildings)
-			gamma_M0 := NODESteelAnnex:-Value("EN 1993-1-1", "gamma_M0", "Buildings");
-			gamma_M1 := NODESteelAnnex:-Value("EN 1993-1-1", "gamma_M1", "Buildings");
-			gamma_M2 := NODESteelAnnex:-Value("EN 1993-1-1", "gamma_M2", "Buildings");
-
-		else
-			# NS-EN 1993-1-1 2005 6.1(1)2B (buildings)
-			gamma_M0 := 1.00;
-			gamma_M1 := 1.00;
-			gamma_M2 := 1.25;
-
-		end if;
+		# EN 1993-1-1, 6.1(1), buildings
+		gamma_M0 := NODESteelAnnex:-Value("EN 1993-1-1", "gamma_M0", "Buildings", WhateverYouNeed);
+		gamma_M1 := NODESteelAnnex:-Value("EN 1993-1-1", "gamma_M1", "Buildings", WhateverYouNeed);
+		gamma_M2 := NODESteelAnnex:-Value("EN 1993-1-1", "gamma_M2", "Buildings", WhateverYouNeed);
 
 		# dimensjonerende materialverdier
 		f_yd := f_yk / gamma_M0;

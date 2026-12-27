@@ -77,6 +77,11 @@ NODEDocumentCommon := module()
   
         ResetWarnings(WhateverYouNeed);
 
+        # Eurocode generation and national annex: no calculation with an unsupported combination
+        if not CheckCodeContext(WhateverYouNeed["calculations"]["activesettings"], WhateverYouNeed["warnings"]) then
+            return
+        end if;
+
         ReadComponentsCommon(action, WhateverYouNeed, readList);
         
         if action = "Reset" or MASTERALARM(WhateverYouNeed["warnings"]) = true then
