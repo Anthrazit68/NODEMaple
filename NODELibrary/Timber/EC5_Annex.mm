@@ -31,7 +31,7 @@ AnnexA := proc()
 	shearplanes := fastenervalues["shearplanes"];
 	timberlayers := WhateverYouNeed["calculatedvalues"]["layers"];
 	warnings := WhateverYouNeed["warnings"];
-	gamma_M := NODETimberEN1995:-gamma_M("Connections"); 		# NS-EN 1995, NA.2.4.1
+	gamma_M := NODETimberEN1995:-gamma_M("Connections", WhateverYouNeed); 		# NS-EN 1995, NA.2.4.1
 
 	lvl := WhateverYouNeed["calculatedvalues"]["distance"]["dist"]["a_lvl"];
 	lvr := WhateverYouNeed["calculatedvalues"]["distance"]["dist"]["a_lvr"];
@@ -556,7 +556,7 @@ calculate_BeamWithOpening := proc(WhateverYouNeed::table)
 	# define local variables
 	structure := WhateverYouNeed["calculations"]["structure"];
 	warnings := WhateverYouNeed["warnings"];
-	gamma_M := NODETimberEN1995:-gamma_M("Connections"); 		# NS-EN 1995, NA.2.4.1
+	gamma_M := NODETimberEN1995:-gamma_M("Connections", WhateverYouNeed); 		# NS-EN 1995, NA.2.4.1
 	k_mod := WhateverYouNeed["materialdata"]["k_mod"];
 	opening :=  structure["opening"];
 	hd := opening["opening_hd"];
@@ -590,7 +590,7 @@ calculate_BeamWithOpening := proc(WhateverYouNeed::table)
 	l_ad := openingResult["l_ad"];
 
 	# kcr
-	kcr := k_cr(WhateverYouNeed["materialdata"]["timbertype"]);
+	kcr := k_cr(WhateverYouNeed["materialdata"]["timbertype"], WhateverYouNeed);
 
 	# reinforcement with screws, check minimum distances
 	if opening["reinforcement"] = "interior" then			

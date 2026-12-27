@@ -1175,7 +1175,7 @@ BoltandSteelCapacity := proc()
 	structure := WhateverYouNeed["calculations"]["structure"];	
 	fastenervalues := calculatedvalues["fastenervalues"];	
 	d := structure["fastener"]["fastener_d"];
-	gamma_M2 := NODESteelAnnex:-Value("EN 1993-1-8", "gamma_M2", "Bolts"); 		# NS-EN 1993-1-8:2005+NA:2009
+	gamma_M2 := NODESteelAnnex:-Value("EN 1993-1-8", "gamma_M2", "Bolts", WhateverYouNeed); 		# NS-EN 1993-1-8:2005+NA:2009
 
 	maxFindex := WhateverYouNeed["results"]["FastenerGroup"]["maxFindex"];
 	ForcesInConnection := WhateverYouNeed["results"]["FastenerGroup"]["ForcesInConnection"];

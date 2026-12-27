@@ -217,7 +217,8 @@ NODEBridge := module()
 
 		ok := NODEXML:-XMLImport(storeitems minus {"material"}, WhateverYouNeed, filename);
 		if ok = false then
-			error "XML import unsuccessful: %1", filename;
+			error "XML import unsuccessful: %1. %2", filename,
+			      StringTools:-Join(map(convert, [entries(WhateverYouNeed["warnings"], 'nolist')], string), "; ");
 		end if;
 
 		ParseCheck();
@@ -453,6 +454,10 @@ NODEBridge := module()
 			error "no session - call NODEBridge:-Session first";
 		end if;
 		reg := Registry[WhateverYouNeed["bridge"]];
+
+		if not NODEFunctions:-CheckCodeContext(WhateverYouNeed["calculations"]["activesettings"], WhateverYouNeed["warnings"]) then
+			error "%1", StringTools:-Join(map(convert, [entries(WhateverYouNeed["warnings"], 'nolist')], string), "; ");
+		end if;
 
 		if names = [] then
 			lcnames := sort([indices(WhateverYouNeed["calculations"]["loadcases"], 'nolist')]);

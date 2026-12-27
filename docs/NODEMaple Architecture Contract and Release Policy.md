@@ -192,8 +192,8 @@ them too; the probe (`docs/EC5-8 Headless Staged Probe.txt`, v5) is all green.
 | 9 | `checkAnchorageLength` | Verify export home + qualify call in Main. It had no home: removed in bf7dfa9 (2024-09), its 8.3.1.2 checks live in `calculate_t`; the call in `Main_EC5_8` (a silent no-op) is removed. Same for `StoreSettings` after XML import (never defined). Two `Alert` calls with misplaced parentheses fixed (`calculate_t`, `calculate_F_vR`). The bridge hooks `CollectEtaAndCodes`, `RegisterMembers_EC5_8`, `BuildFastenerPatterns_EC5_8` are undefined but guarded by `RequireAssigned` (item 11) | hygiene | Done |
 | 10 | EC5-6 equivalents | Audit Main_EC5_6 chain for same diseases (it works, but likely only by guards) | ULS robustness | Done: the 6.x checks were already guarded. Fixed: k_64 factors computed in Main_EC5_6 (before only in the GUI reader, missing headless and stale after a material change; runner workaround removed), the three envelope greyouts guarded, DEBUG() removed. Left as is: GUI-only SetComboBox* procedures in EC5_general (layering, not a bug) |
 | 11 | `NODEBridge` consolidation | Merge fastener + future beam bridge into one Grasshopper-facing module | structure | 11a done: `NODEBridge` (Utils) with Session, ImportXML, RunLoadcases, ExportXML, RunXML; XML runner reduced to one RunXML call; governing check on equal etas = alphabetically first code. 11b done: TimberDesignCheck onto NODEBridge (Session, SetMember, RunLoadcases, ExportXML; 6.4 workaround removed; check codes now without Maple quotes). 11c done: the fastener runner writes the plain Grasshopper values as a NODEMaple XML file and runs it through NODEBridge:-RunXML (validated: C1 rebuilt from plain values = C1 file, 28 of 28 values); TimberMemberData takes the member outline (lengths, cuts, angles - calculation input); steel members refused until a steel example is validated; NODEFastenerBridge.mm and its three never-written hooks removed. Status: Done |
-| 12 | Eurocode generation | All procedures are written for the 1st generation Eurocodes. Add a generation setting (1st / 2nd) to the sheets, the calculation data (`WhateverYouNeed`) and the XML files; files without it are read as 1st generation, so existing files stay valid. First step: inventory which procedures and data are generation-specific. CORE procedures receive the setting and refuse unsupported combinations with an `Alert` instead of calculating silently with 1st generation rules. Deferred to this item: exterior reinforcement of beam openings with glued plates (Limtreboka 18.2), see #26 | 2nd generation Eurocodes | Open; inventory done 2026-12-27, design below. The `generation` setting comes in COP-9; the 2nd generation procedures are implemented in COP-10, after the merge with `main` |
-| 13 | National annex | Procedures and data are implemented for the Norwegian annex (NA), mixed with general EN content. Add a national annex setting, as for item 12 (sheets, calculation data, XML; files without it are read as Norwegian). First step: classify procedures and data into EN-general and annex-specific (nationally determined parameters, NA-only clauses such as the `8.1.4 NA DE` option), then collect the annex-specific values in the sheet `national annex` of `Materialdata.xlsx`, sorted by Eurocode (decision 2026-12-27). Unsupported annexes are refused with an `Alert` | other national annexes | In progress; design below. Step 1 done 2026-12-27: the libraries read the values from the sheet. Next: the settings (step 2) |
+| 12 | Eurocode generation | All procedures are written for the 1st generation Eurocodes. Add a generation setting (1st / 2nd) to the sheets, the calculation data (`WhateverYouNeed`) and the XML files; files without it are read as 1st generation, so existing files stay valid. First step: inventory which procedures and data are generation-specific. CORE procedures receive the setting and refuse unsupported combinations with an `Alert` instead of calculating silently with 1st generation rules. Deferred to this item: exterior reinforcement of beam openings with glued plates (Limtreboka 18.2), see #26 | 2nd generation Eurocodes | In progress; design below. The setting exists since 2026-12-27, only generation 1 is accepted. The `generation` setting comes in COP-9; the 2nd generation procedures are implemented in COP-10, after the merge with `main` |
+| 13 | National annex | Procedures and data are implemented for the Norwegian annex (NA), mixed with general EN content. Add a national annex setting, as for item 12 (sheets, calculation data, XML; files without it are read as Norwegian). First step: classify procedures and data into EN-general and annex-specific (nationally determined parameters, NA-only clauses such as the `8.1.4 NA DE` option), then collect the annex-specific values in the sheet `national annex` of `Materialdata.xlsx`, sorted by Eurocode (decision 2026-12-27). Unsupported annexes are refused with an `Alert` | other national annexes | In progress; design below. Step 1 done 2026-12-27: the libraries read the values from the sheet. Step 2 done 2026-12-27: the settings, with refusal of unsupported combinations. Next: show them (step 3) |
 | 14 | README download section | `README.md` (Download) still calls Codeberg the original and GitHub the mirror. Update to the setup in §5.1: GitHub = development (all branches), Codeberg = releases (`main` and tags); no mirror between them | user information | Done (`docs/14-readme-servers`); also: Grasshopper section uses the settings file from #17 instead of `MAPLE`, all four example files listed |
 | 15 | Stale values of disabled fields | The sheet readers take values from fields that are disabled for the current choice, so the calculation data and the XML export keep values of an earlier calculation. Example: a dowel exports `fastener_dh = 5 mm`, left over from a previous screw (`ReadComponentsSpecific_fastener`, NODETimberLibrary.mm, reads `TextArea_fastener_dh` without checking `enabled`). Fix: read a value only when its field applies, otherwise leave it undefined (as `boltgrade` already does), and write undefined values as `false` in the XML. First step: inventory of all readers for the same pattern (fastener, washer, shear connector, connection, Section 6). Check that no calculation path uses such a value; the committed C1 example also carries a stale `fastener_dh = 16 mm` and is re-exported afterwards | data correctness | Done 2026-12-25: `fastener_dh` is read only when its field is enabled, disabled cut fields are written as `false`; the 5 affected example files (ECS Parallel 01, B23, NTNU C1, C2, C4) are corrected and give identical results. Not changed: 6.5.2 notch values, opening values and the steel grade/thickness class are read without a check, but they are used only when they apply |
 | 16 | Geometry point named `O` | `PlotResults`/geometry build (NODEFastenerPattern.mm) assigns the connection origin to the global name `O`, which Maple protects (order term). Every Section 8 run prints "Warning, a geometry object has been assigned to the protected name O ... may break Maple functionality" - seen in Maple 2026.2 and 2027.0 Beta 1, results unaffected. Rename the point (e.g. `Origin`, 7 uses) | robustness | Done (`mig/16-point-O`): point renamed `BOrigin` in `BuildConnectionGeometry`; C1 on Maple 2027 unchanged (1.8115 / 13 / 812), warning gone |
@@ -222,19 +222,26 @@ designed together, after the headless blockers (3, 5, 6) are done.
 
 1. Two settings, `generation` and `national_annex`, stored in `activesettings` and in the XML files.
    Files without them are read as 1st generation and Norwegian annex; their results do not change.
+   Values are text: `generation` = "1" (or "2"), `national_annex` = "NO".
 2. The nationally determined values are kept in one sheet, `national annex`, in
    `NODELibrary/Data/Materialdata.xlsx` (decision 2026-12-27): one row per value, sorted by Eurocode
    part and generation, and two columns per annex (value and clause). The values keep their
    connection to material and Eurocode: at build time each library takes only the rows of its own
    Eurocode parts into its data file. A new annex is two new columns; the 2nd generation gets its
    own rows in COP-10. Calculation methods that differ between annexes stay in the code.
-   The setting `national_annex` replaces the fixed switch `calculations["code"] := "norwegian"`,
-   which only NODESteelEN1993 reads today.
+   The lookup `…Annex:-Value` takes annex and generation from the settings of the calculation. The
+   earlier fixed switch `calculations["code"] := "norwegian"` is removed.
 3. COP-9 supports 1st generation with the Norwegian annex only. Every other combination is refused
    with an `Alert`. Further annexes are added when needed, from the annex document itself.
+   `NODEFunctions:-CheckCodeContext` holds the list of supported combinations and fills in missing
+   settings. It is called when a calculation is initialised, by the XML import (before anything from
+   the file's calculation is stored), before every calculation in a sheet (`MainCommon`) and before
+   every headless run (`NODEBridge:-RunLoadcases`).
 4. The German methods (8.1.4 NA DE, beam with opening) stay available as chosen methods under the
    Norwegian annex.
-5. Sheets, the Grasshopper project component and the results show both settings.
+5. Sheets, the Grasshopper project component and the results show both settings. In the sheets:
+   read-only text fields `TextArea_generation` and `TextArea_national_annex` in the first cell of
+   the Project table; sheets without the fields work as before.
 6. The 2nd generation procedures (EN 1995-1-1:2025) are implemented in COP-10.
 
 Annex-specific content today. The values come from the code and its comments and must be checked
@@ -256,15 +263,20 @@ shows the place that uses them:
 How the libraries read the sheet: `CreateNationalAnnex` (Tools/Create_NODENationalAnnex.mm) runs in
 every build and writes the rows of the library to its data file `Data_NODE…Annex.mm`. The modules
 `NODELoadsAnnex` (Utils), `NODETimberAnnex`, `NODESteelAnnex` and `NODEConcreteAnnex` return them,
-e.g. `NODETimberAnnex:-Value("EN 1995-1-1", "gamma_M", "Connections")`. The build stops if a value the
+e.g. `NODETimberAnnex:-Value("EN 1995-1-1", "gamma_M", "Connections", WhateverYouNeed)`. The build stops if a value the
 code needs is missing, is not a number or is defined twice. After a change in the sheet the libraries
 concerned must be rebuilt. A new value in the code is a new row in the sheet and in the list of
 required values in `build/<Lib>.mpl`.
 
 Order of work: (1) the sheet, then the libraries read their values from it, without changed results
 (done 2026-12-27);
-(2) the settings `generation` and `national_annex`; (3) show them in the sheets, in Grasshopper and in
+(2) the settings `generation` and `national_annex`
+(done 2026-12-27); (3) show them in the sheets, in Grasshopper and in
 the results. The schema (#32) follows after that.
+
+Noted during the tests, not caused by this change: with `NODELibrary.Utils.maple` first in `libname`,
+Section 8 stops headless with "DocumentTools is not supported in this interface". In alphabetical
+order, as in the runner tests, it works. Cause not investigated.
 
 Found in the inventory, to be corrected: the steel design strength f_ud is divided by
 γM0 instead of γM2 (only written to the XML file, no check uses it).
@@ -443,6 +455,7 @@ Releases are **capability- or milestone-based, not calendar-based**:
 | 2026-12-27 | §2.4 | XML file as input of the three design runners (#31) | New optional input `xml_input`; components without this input work as before |
 | 2026-12-27 | §4 | Annex values in one Excel sheet, sorted by Eurocode (#13) | New sheet `national annex` in Materialdata.xlsx with the Norwegian values; the libraries still use the values in the code, reading the sheet is the next step |
 | 2026-12-27 | §4 | Libraries read the national annex values from the sheet (#13) | New modules NODELoadsAnnex, NODETimberAnnex, NODESteelAnnex and NODEConcreteAnnex; results unchanged (29 examples, material and bolt values); Utils, Timber, Steel and Concrete must be rebuilt together |
+| 2026-12-27 | §4 | Settings `generation` and `national_annex` (#12, #13) | Stored in `activesettings` and in the XML files; missing = 1st generation, Norwegian annex; other combinations are refused on import and before every calculation; results unchanged |
 
 ---
 

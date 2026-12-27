@@ -16,22 +16,22 @@
 
 # the values are in Data/Materialdata.xlsx, sheet "national annex"
 
-gamma_M := proc(MatConntype::string)
+gamma_M := proc(MatConntype::string, WhateverYouNeed::table := table())
 	description "Partial factor for material properties and connections, 2.4.1";
 
 	if member(MatConntype, {"Solid timber", "Glued laminated timber", "CLT", "Connections"}) then
-		return NODETimberAnnex:-Value("EN 1995-1-1", "gamma_M", MatConntype)
+		return NODETimberAnnex:-Value("EN 1995-1-1", "gamma_M", MatConntype, WhateverYouNeed)
 	else
 		return 9999
 	end if;
 
 end proc:
 
-k_cr := proc(timbertype::string)
+k_cr := proc(timbertype::string, WhateverYouNeed::table := table())
 	description "Crack factor for shear, b_ef = k_cr * b, 6.1.7(2)";
 
 	if member(timbertype, {"Solid timber", "Glued laminated timber", "CLT"}) then
-		return NODETimberAnnex:-Value("EN 1995-1-1", "k_cr", timbertype)
+		return NODETimberAnnex:-Value("EN 1995-1-1", "k_cr", timbertype, WhateverYouNeed)
 	else
 		return 1
 	end if;

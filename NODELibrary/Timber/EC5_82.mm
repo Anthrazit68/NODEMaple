@@ -25,7 +25,7 @@ calculate_F_vR := proc(alpha::table)
 
 	# local variables
 	warnings := WhateverYouNeed["warnings"];
-	gamma_M := NODETimberEN1995:-gamma_M("Connections"); 		# NS-EN 1995, NA.2.4.1
+	gamma_M := NODETimberEN1995:-gamma_M("Connections", WhateverYouNeed); 		# NS-EN 1995, NA.2.4.1
 	structure := WhateverYouNeed["calculations"]["structure"];
 	materialdataAll := WhateverYouNeed["materialdataAll"];
 	sectiondataAll := WhateverYouNeed["sectiondataAll"];

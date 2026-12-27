@@ -396,7 +396,7 @@ GetMaterialdata := proc(activematerial::string, WhateverYouNeed::table)		# "GL 3
 	materialdata["serviceclass"] := serviceclass;
 	materialdata["loaddurationclass"] := loaddurationclass;
 
-	gamma_M := NODETimberEN1995:-gamma_M(timbertype);
+	gamma_M := NODETimberEN1995:-gamma_M(timbertype, WhateverYouNeed);
 	materialdata["gamma_M"] := gamma_M;
 
 	materialdata["f_mk"] := f_mk;
