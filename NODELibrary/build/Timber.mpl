@@ -6,6 +6,18 @@
 
 $include "Tools/NODESortedString.mm"   # deterministic Data_*.mm output
 
+$include "Tools/Create_NODENationalAnnex.mm"
+CreateNationalAnnex(["EN 1995-1-1"], [
+	["EN 1995-1-1", "gamma_M", "Solid timber"],
+	["EN 1995-1-1", "gamma_M", "Glued laminated timber"],
+	["EN 1995-1-1", "gamma_M", "CLT"],
+	["EN 1995-1-1", "gamma_M", "Connections"],
+	["EN 1995-1-1", "k_cr", "Solid timber"],
+	["EN 1995-1-1", "k_cr", "Glued laminated timber"],
+	["EN 1995-1-1", "k_cr", "CLT"]], "Timber/Data_NODETimberAnnex.mm"):
+$include "Timber/NODETimberAnnex.mm"
+savelib('NODETimberAnnex', target):
+
 $include "Timber/Create_NODETimberFasteners.mm"
 $include "Timber/NODETimberFasteners.mm"
 savelib('NODETimberFasteners', target):

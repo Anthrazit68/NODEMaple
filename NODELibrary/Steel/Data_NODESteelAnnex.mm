@@ -1,0 +1,1 @@
+dataTable := table([("EN 1993-1-1", 1, "NO", "gamma_M0", "Buildings")=1.05,("EN 1993-1-1", 1, "NO", "gamma_M1", "Buildings")=1.05,("EN 1993-1-1", 1, "NO", "gamma_M2", "Buildings")=1.25,("EN 1993-1-8", 1, "NO", "gamma_M2", "Bolts")=1.25]):

@@ -6,6 +6,15 @@
 
 $include "Tools/NODESortedString.mm"   # deterministic Data_*.mm output
 
+$include "Tools/Create_NODENationalAnnex.mm"
+CreateNationalAnnex(["EN 1993-1-1", "EN 1993-1-8"], [
+	["EN 1993-1-1", "gamma_M0", "Buildings"],
+	["EN 1993-1-1", "gamma_M1", "Buildings"],
+	["EN 1993-1-1", "gamma_M2", "Buildings"],
+	["EN 1993-1-8", "gamma_M2", "Bolts"]], "Steel/Data_NODESteelAnnex.mm"):
+$include "Steel/NODESteelAnnex.mm"
+savelib('NODESteelAnnex', target):
+
 $include "Steel/Create_NODESteelBolts.mm"
 $include "Steel/NODESteelbolts.mm"
 savelib('NODESteelbolts', target):
