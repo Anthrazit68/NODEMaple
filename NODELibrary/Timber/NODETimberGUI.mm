@@ -707,6 +707,17 @@ NODETimberGUI := module()
             checkServiceclass(WhateverYouNeed);	# Annex
             checkCLT(WhateverYouNeed);			# Annex, backlog #30
 
+            # axially loaded? for every loadcase, before the minimum distances which depend on it (8.7.2, backlog #33)
+            if force["F_axd"] > 0 then
+                WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := true;
+                comments["axiallyLoaded"] := "axially loaded";
+            else								# assigned(comments["axiallyLoaded"]) then
+                WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := false;
+                if assigned(comments["axiallyLoaded"]) then
+                    comments["axiallyLoaded"] := evaln(comments["axiallyLoaded"])
+                end if;
+            end if;
+
             # geometry dependent routines will not be run when calculating all loadcases
             # calculating number of shearplanes, thickness, number of timber layers in connection	
             if calculations["calculatingAllLoadcases"] = false then
@@ -779,17 +790,6 @@ NODETimberGUI := module()
             if calculations["calculatingAllLoadcases"] = false then
                 
                 calculate_F_axR();		# EC5_83, need to calculate value also if there is no axiallyLoaded condition (calculate_F_vR)
-                if force["F_axd"] > 0 then
-                    WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := true;
-                    comments["axiallyLoaded"] := "axially loaded";
-                    
-                else								# assigned(comments["axiallyLoaded"]) then
-                    WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := false;
-                    if assigned(comments["axiallyLoaded"]) then
-                        comments["axiallyLoaded"] := evaln(comments["axiallyLoaded"])
-                    end if;
-                    
-                end if;		
             
                 if MASTERALARM(warnings) = true then
                     HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
