@@ -59,6 +59,14 @@ Defaults for optional blocks (matching the Limtreboka examples):
   end_notch:         not notched, h_ef=80, l_incl=100 mm, x=0
 
 Input:
+  xml_input         : optional: existing NODEMaple .xml file (section 6,
+                      one position) to calculate instead of the connected
+                      design inputs.  The other design inputs (project ...
+                      end_notch) are then ignored with a warning; all
+                      blocks come from the file.  The file is only read;
+                      write_file is ignored.  A relative path starts at
+                      the folder of the saved Grasshopper file.
+                      Empty = use the design inputs
   project           : JSON from NODEMaple_ProjectParameters (mandatory)
   member            : JSON from NODEMaple_TimberMemberData (mandatory)
   loadcases         : JSON strings from NODEMaple_LoadDefinition
@@ -133,7 +141,9 @@ Protocol is ASCII-only; mstr() transliterates as a safety net.
 
 import os
 import json
+import shutil
 import subprocess
+import tempfile
 import Grasshopper
 from Grasshopper.Kernel.Data import GH_Path
 
@@ -330,6 +340,78 @@ def _parse_json(value, label):
         raise ValueError("%s input is not valid JSON" % label)
 
 
+def _fail(msg):
+    raise ValueError(msg)
+
+
+def from_canvas_folder(path):
+    """Relative path -> full path, seen from the folder of the Grasshopper file."""
+    import os
+    if os.path.isabs(path):
+        return path
+    doc = ghenv.Component.OnPingDocument()
+    gh_file = doc.FilePath if doc is not None else None
+    if not gh_file:
+        _fail("xml_input: save the Grasshopper file first - the relative path %s "
+              "starts at its folder" % path)
+    return os.path.normpath(os.path.join(os.path.dirname(str(gh_file)), path))
+
+
+def read_xml_input(path):
+    """Check an existing NODEMaple XML file -> (text, loadcase names in file
+    order). Stops with a message if this runner cannot calculate the file."""
+    import os
+    import xml.etree.ElementTree as ET
+    if not os.path.isfile(path):
+        _fail("xml_input: file not found: %s" % path)
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+        root = ET.fromstring(data)
+    except (OSError, ET.ParseError) as e:
+        _fail("xml_input: cannot read %s: %s" % (path, e))
+    # a position is a calculation element with loadcases (the outer
+    # calculation element only groups the positions of one type)
+    pos = [c for c in root.iter("calculation") if c.find("loadcases") is not None]
+    mine = [c for c in pos if c.get("calculationtype") == CALCULATIONTYPE]
+    if not mine:
+        found = sorted(set(c.get("calculationtype") or "?" for c in pos))
+        _fail("xml_input: this runner calculates \"%s\"; the file has: %s"
+              % (CALCULATIONTYPE, "; ".join(found) or "no calculation"))
+    if len(mine) > 1:
+        _fail("xml_input: the file has %d positions (%s) - export one "
+              "position per file" % (len(mine), ", ".join(c.get("positionnumber") or "?" for c in mine)))
+    names = [lc.get("name") for lc in mine[0].find("loadcases").findall("loadcase")]
+    if not names:
+        _fail("xml_input: the file has no loadcases")
+    return data.decode("utf-8", "replace"), names
+
+
+# ---------------------------------------------------------------------------
+# xml_input: calculate an existing XML file instead of the design inputs
+# ---------------------------------------------------------------------------
+
+# globals(): a component without this input still works
+xml_input = globals().get("xml_input")
+xml_input = "" if xml_input is None else str(xml_input).strip().strip('"')
+xml_names = []
+if xml_input:
+    ignored = [n for n, v in (("project", project), ("member", member),
+               ("loadcases", loadcases), ("buckling", buckling),
+               ("support_check", support_check), ("h_load_area", h_load_area),
+               ("tapered_curved", tapered_curved), ("end_notch", end_notch))
+               if any(x is not None and str(x).strip() for x in _flatten(v))]
+    if ignored:
+        _warn("xml_input is connected: the file is calculated, these inputs "
+              "are ignored: " + ", ".join(ignored))
+    if write_file:       # never delete or overwrite: xml_path may be the input
+        _warn("write_file ignored: xml_input is already an XML file")
+    write_file = False
+    xml_input = from_canvas_folder(xml_input)
+    xml_text, xml_names = read_xml_input(xml_input)
+    project = member = loadcases = buckling = support_check = None
+    h_load_area = tapered_curved = end_notch = None
+
 # ---------------------------------------------------------------------------
 # Parse group inputs (JSON) - clear errors instead of silent zeros
 # ---------------------------------------------------------------------------
@@ -417,6 +499,9 @@ for item in _flatten(loadcases):
         except (TypeError, ValueError):
             vals.append(0.0)
     cases.append((str(r.get("name", "LC")).strip() or "LC", vals))
+
+if xml_input:
+    cases = [(n, [0.0] * 7) for n in xml_names]     # names only, forces are in the file
 
 xml_path = "" if xml_path is None else str(xml_path).strip()
 write_file = bool(write_file)
@@ -508,7 +593,7 @@ def _validate():
                     "invalid notch geometry (l_incl, mm)")
     return msgs
 
-problems = _validate()
+problems = [] if xml_input else _validate()     # the file holds all blocks
 
 if not run:
     loadcase_list = [n for n, _ in cases]
@@ -539,6 +624,9 @@ if not run:
                            if s and not s.startswith("default")]) or "none",
                 "; ".join(blocks_defaults) or "none",
                 "; ".join(problems) or "none"))
+    if xml_input:
+        debug = "\n".join(versions) + "\n\nDRY RUN - xml_input: " + xml_input + \
+            "\nloadcases: " + ", ".join(loadcase_list) + "\n\n" + xml_text
 else:
     if problems:
         raise ValueError("; ".join(problems))
@@ -705,7 +793,30 @@ else:
 
     A('quit:')
     script = "\n".join(L) + "\n"
-    raw = run_maple_script(script)
+    if xml_input:
+        # the file replaces the script of the design inputs. Run on a copy:
+        # the import writes a .log file beside the file
+        fd, tmp = tempfile.mkstemp(prefix="NODEMaple_design_", suffix=".xml")
+        os.close(fd)
+        try:
+            shutil.copyfile(xml_input, tmp)
+            raw = run_maple_script("\n".join([
+                'kernelopts(printbytes=false):', 'interface(prettyprint=0):',
+                'with(Units[Simple]):',
+                'if not type(NODEBridge, `module`) then',
+                '    printf("ERR|NODEBridge not found - rebuild NODELibrary.Utils.maple\\n"):',
+                'else',
+                '    NODEBridge:-RunXML("' + mstr(tmp.replace("\\", "/")) + '", "' +
+                mstr(CALCULATIONTYPE) + '"):',
+                'end if:', 'quit:', '']))
+        finally:
+            for f in (tmp, tmp[:-4] + ".log"):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+    else:
+        raw = run_maple_script(script)
 
     # -----------------------------------------------------------------------
     # Parse results
@@ -783,7 +894,7 @@ else:
                 if code == fcode:
                     offenders.append("%s: check %s ran although %s was "
                                      "not connected" % (cname, code, block))
-    if offenders:
+    if offenders and not xml_input:      # an XML file holds all blocks
         raise ValueError(
             "Dispatch mirror drift - results computed on defaults "
             "(connect the named input or update the trigger "
@@ -829,6 +940,9 @@ else:
                                     "code_622", "code_652")),
                 "; ".join(blocks_defaults) or "none",
                 len(lc_max), sum(len(v) for v in lc_eta.values())))
+    if xml_input:
+        debug = "\n".join(versions) + "\n\nxml_input: " + xml_input + \
+            "\nloadcases: " + ", ".join(loadcase_list) + "\n"
     for cname in loadcase_list:
         debug += "forces %-12s: %s\n" % (cname,
                                          lc_echo.get(cname, "<no echo>"))

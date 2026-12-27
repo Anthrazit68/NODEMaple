@@ -43,6 +43,13 @@
 # RUNNER: TimberBeamOpeningDesign
 # ----------------------------------------------------------------------------
 # Inputs:
+#   xml_input           : optional: existing NODEMaple .xml file (beam with
+#                         opening, one position) to calculate instead of the
+#                         connected design inputs. The other design inputs
+#                         (opening ... fastener) are then ignored with a
+#                         warning. The file is only read; write_file is ignored.
+#                         A relative path starts at the folder of the saved
+#                         Grasshopper file. Empty = use the design inputs
 #   opening             : opening, from TimberBeamOpening
 #   member              : material and section, from TimberMemberData
 #                         (rectangular section)
@@ -231,6 +238,49 @@ def parse_bridge_output(raw):
     return order, lc_max, lc_eta, lc_code, summary, err, lc_dist
 
 
+def from_canvas_folder(path):
+    """Relative path -> full path, seen from the folder of the Grasshopper file."""
+    import os
+    if os.path.isabs(path):
+        return path
+    doc = ghenv.Component.OnPingDocument()
+    gh_file = doc.FilePath if doc is not None else None
+    if not gh_file:
+        _fail("xml_input: save the Grasshopper file first - the relative path %s "
+              "starts at its folder" % path)
+    return os.path.normpath(os.path.join(os.path.dirname(str(gh_file)), path))
+
+
+def read_xml_input(path):
+    """Check an existing NODEMaple XML file -> (text, loadcase names in file
+    order). Stops with a message if this runner cannot calculate the file."""
+    import os
+    import xml.etree.ElementTree as ET
+    if not os.path.isfile(path):
+        _fail("xml_input: file not found: %s" % path)
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+        root = ET.fromstring(data)
+    except (OSError, ET.ParseError) as e:
+        _fail("xml_input: cannot read %s: %s" % (path, e))
+    # a position is a calculation element with loadcases (the outer
+    # calculation element only groups the positions of one type)
+    pos = [c for c in root.iter("calculation") if c.find("loadcases") is not None]
+    mine = [c for c in pos if c.get("calculationtype") == CALCTYPE]
+    if not mine:
+        found = sorted(set(c.get("calculationtype") or "?" for c in pos))
+        _fail("xml_input: this runner calculates \"%s\"; the file has: %s"
+              % (CALCTYPE, "; ".join(found) or "no calculation"))
+    if len(mine) > 1:
+        _fail("xml_input: the file has %d positions (%s) - export one "
+              "position per file" % (len(mine), ", ".join(c.get("positionnumber") or "?" for c in mine)))
+    names = [lc.get("name") for lc in mine[0].find("loadcases").findall("loadcase")]
+    if not names:
+        _fail("xml_input: the file has no loadcases")
+    return data.decode("utf-8", "replace"), names
+
+
 def _maple_root(maple_version):
     """Maple installation to start (backlog #17): the maple_version input if
     connected, else "maple_version" in the NODEMaple settings file
@@ -307,7 +357,7 @@ def run_maple_script(script, maple_version=None, timeout=300):
 
 def TimberBeamOpeningDesign(opening, member, loadcases, project=None, fastener=None,
                             xml_path="", write_file=False, run=False,
-                            maple_version=None):
+                            maple_version=None, xml_input=None):
     import os, json, shutil, tempfile
     from Grasshopper import DataTree
     from Grasshopper.Kernel.Data import GH_Path
@@ -319,70 +369,85 @@ def TimberBeamOpeningDesign(opening, member, loadcases, project=None, fastener=N
     wrong = [n for n, v in (("opening", opening), ("member", member), ("project", project),
                             ("fastener", fastener), ("xml_path", xml_path),
                             ("write_file", write_file), ("run", run),
-                            ("maple_version", maple_version)) if _is_list(v)]
+                            ("maple_version", maple_version),
+                            ("xml_input", xml_input)) if _is_list(v)]
     if wrong:
         _fail("Set these inputs to Item Access: " + ", ".join(wrong))
     if loadcases is not None and not _is_list(loadcases):
         _fail("Set these inputs to List Access: loadcases")
 
-    def _load(v, name):
-        if v is None or not str(v).strip():
-            return None
-        try:
-            return json.loads(str(v))
-        except ValueError:
-            _fail("%s input is not valid JSON - connect it to the component named "
-                  "in the header" % name)
-    opening, member = _load(opening, "opening"), _load(member, "member")
-    fastener, P = _load(fastener, "fastener"), _load(project, "project") or {}
-    if opening is None:
-        _fail("opening missing - connect TimberBeamOpening")
-    if member is None:
-        _fail("member missing - connect TimberMemberData")
-    if str(member.get("material_name", "")).count(" / ") != 2:
-        _fail("member: grade, service_class and load_duration are all needed, got %r"
-              % member.get("material_name"))
-    if not str(member.get("section_name", "")).startswith("Rectangular"):
-        _fail("member: a rectangular section is needed, got %r" % member.get("section_name"))
-
-    loads = [x for x in (_load(v, "loadcases") for v in (loadcases or [])) if x]
-    if not loads:
-        _fail("loadcases missing - connect TimberConnectionLoads or LoadDefinition")
-    seen, unused = set(), set()
-    for lc in loads:
-        # shear force: V_zd (LoadDefinition) or F_vd (TimberConnectionLoads)
-        lc["V"] = lc.get("V_zd", lc.get("F_vd"))
-        if "name" not in lc or lc["V"] is None or lc.get("M_yd") is None:
-            _fail("loadcases: connect TimberConnectionLoads or LoadDefinition")
-        if lc["name"] in seen:                 # would overwrite the other one in Maple
-            _fail("Loadcase name %r is used more than once" % lc["name"])
-        seen.add(lc["name"])
-        unused |= set(k for k in ("F_xd", "M_zd", "V_yd", "M_td", "F_axd", "F_hd") if float(lc.get(k) or 0))
-    if unused:
-        _warn("Not part of this check and ignored: %s (only the shear force and M_yd are used)."
-              % ", ".join(sorted(unused)))
-
-    if opening["reinforcement"] == "interior":
-        if fastener is None:
-            _fail("Interior reinforcement needs a screw - connect TimberFastenerInput")
-        if fastener["type"] != "Screw":
-            _fail("Interior reinforcement is implemented for screws only, got a %s"
-                  % fastener["type"].lower())
-    elif fastener is not None:
-        _warn("Screw ignored: the opening has no reinforcement (reinforcement = \"-\").")
-        fastener = None
-
     xml_path = "" if xml_path is None else str(xml_path).strip()
     write_file, run = bool(write_file), bool(run)
     maple_version = str(maple_version).strip() if maple_version else None
-    if run and write_file and not xml_path:
-        _fail("xml_path missing (required because write_file=True)")
-    P = dict((k, str(P.get(k, "") or "")) for k in
-             ("project_number", "project_title", "client", "position_number", "position_text"))
-    xml = opening_xml(opening, member, loads, fastener,
-                      position=(P["position_number"], P["position_text"]),
-                      project=(P["project_number"], P["project_title"], P["client"]))
-    names = [lc["name"] for lc in loads]               # input order
+    xml_input = "" if xml_input is None else str(xml_input).strip().strip('"')
+    if xml_input:
+        ignored = [n for n, v in (("opening", opening), ("member", member), ("loadcases", loadcases),
+                                  ("project", project), ("fastener", fastener))
+                   if v is not None and v != "" and not (_is_list(v) and all(x is None for x in v))]
+        if ignored:
+            _warn("xml_input is connected: the file is calculated, these inputs are ignored: "
+                  + ", ".join(ignored))
+        if write_file:                                 # never delete or overwrite: xml_path may be the input
+            _warn("write_file ignored: xml_input is already an XML file")
+            write_file = False
+        xml_input = from_canvas_folder(xml_input)
+        xml, names = read_xml_input(xml_input)
+    else:
+        def _load(v, name):
+            if v is None or not str(v).strip():
+                return None
+            try:
+                return json.loads(str(v))
+            except ValueError:
+                _fail("%s input is not valid JSON - connect it to the component named "
+                      "in the header" % name)
+        opening, member = _load(opening, "opening"), _load(member, "member")
+        fastener, P = _load(fastener, "fastener"), _load(project, "project") or {}
+        if opening is None:
+            _fail("opening missing - connect TimberBeamOpening")
+        if member is None:
+            _fail("member missing - connect TimberMemberData")
+        if str(member.get("material_name", "")).count(" / ") != 2:
+            _fail("member: grade, service_class and load_duration are all needed, got %r"
+                  % member.get("material_name"))
+        if not str(member.get("section_name", "")).startswith("Rectangular"):
+            _fail("member: a rectangular section is needed, got %r" % member.get("section_name"))
+
+        loads = [x for x in (_load(v, "loadcases") for v in (loadcases or [])) if x]
+        if not loads:
+            _fail("loadcases missing - connect TimberConnectionLoads or LoadDefinition")
+        seen, unused = set(), set()
+        for lc in loads:
+            # shear force: V_zd (LoadDefinition) or F_vd (TimberConnectionLoads)
+            lc["V"] = lc.get("V_zd", lc.get("F_vd"))
+            if "name" not in lc or lc["V"] is None or lc.get("M_yd") is None:
+                _fail("loadcases: connect TimberConnectionLoads or LoadDefinition")
+            if lc["name"] in seen:                 # would overwrite the other one in Maple
+                _fail("Loadcase name %r is used more than once" % lc["name"])
+            seen.add(lc["name"])
+            unused |= set(k for k in ("F_xd", "M_zd", "V_yd", "M_td", "F_axd", "F_hd") if float(lc.get(k) or 0))
+        if unused:
+            _warn("Not part of this check and ignored: %s (only the shear force and M_yd are used)."
+                  % ", ".join(sorted(unused)))
+
+        if opening["reinforcement"] == "interior":
+            if fastener is None:
+                _fail("Interior reinforcement needs a screw - connect TimberFastenerInput")
+            if fastener["type"] != "Screw":
+                _fail("Interior reinforcement is implemented for screws only, got a %s"
+                      % fastener["type"].lower())
+        elif fastener is not None:
+            _warn("Screw ignored: the opening has no reinforcement (reinforcement = \"-\").")
+            fastener = None
+
+        if run and write_file and not xml_path:
+            _fail("xml_path missing (required because write_file=True)")
+        P = dict((k, str(P.get(k, "") or "")) for k in
+                 ("project_number", "project_title", "client", "position_number", "position_text"))
+        xml = opening_xml(opening, member, loads, fastener,
+                          position=(P["position_number"], P["position_text"]),
+                          project=(P["project_number"], P["project_title"], P["client"]))
+        names = [lc["name"] for lc in loads]               # input order
     trees = [DataTree[object]() for _ in range(4)]     # eta, check, etamax, code
     if not run:
         try:
@@ -404,8 +469,11 @@ def TimberBeamOpeningDesign(opening, member, loadcases, project=None, fastener=N
     os.close(fd)
     saved = False
     try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(xml)
+        if xml_input:                                  # a copy: the import writes a .log file beside it
+            shutil.copyfile(xml_input, tmp)
+        else:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(xml)
         fwd = tmp.replace("\\", "/").replace('"', '\\"')
         raw = run_maple_script("\n".join([
             "kernelopts(printbytes=false):", "interface(prettyprint=0):", "with(Units[Simple]):",
@@ -426,10 +494,11 @@ def TimberBeamOpeningDesign(opening, member, loadcases, project=None, fastener=N
             shutil.copyfile(tmp, xml_path)
             saved = True
     finally:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+        for f in (tmp, tmp[:-4] + ".log"):             # .log: import log of the temporary file
+            try:
+                os.remove(f)
+            except OSError:
+                pass
 
     for i, name in enumerate(names):
         checks = sorted(lc_eta.get(name, []), key=lambda cv: (cv[1], cv[0]))
@@ -439,8 +508,8 @@ def TimberBeamOpeningDesign(opening, member, loadcases, project=None, fastener=N
         trees[3].AddRange([lc_code.get(name, "")], GH_Path(i))
     versions = version_lines(raw, _maple_root(maple_version))
     debug = "\n".join(versions) + "\n\n" + (
-        "loadcases: %s\nxml_path : %s (write_file=%s, saved=%s)\n%d loadcase(s) calculated\n\n"
-        % (", ".join(names), xml_path or "<none>", write_file, saved, len(lc_max))) + raw
+        "xml_input: %s\nloadcases: %s\nxml_path : %s (write_file=%s, saved=%s)\n%d loadcase(s) calculated\n\n"
+        % (xml_input or "<none>", ", ".join(names), xml_path or "<none>", write_file, saved, len(lc_max))) + raw
     return [names] + trees + [summary["etamax"], summary["governingloadcase"],
                               summary["governingcode"], saved, err, warnings, versions, debug]
 
@@ -451,4 +520,4 @@ if "ghenv" in globals():
      governing_loadcase, governing_code, saved, error, warnings, versions,
      debug) = TimberBeamOpeningDesign(
         opening, member, loadcases, project, fastener, xml_path, write_file, run,
-        maple_version)
+        maple_version, globals().get("xml_input"))     # a component without this input still works
