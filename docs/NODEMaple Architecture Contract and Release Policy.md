@@ -170,12 +170,12 @@ tolerated (the `EnableComponentsmaxF` lesson).
 
 Priority = unblocks C1 first, then debt by blast radius. Acceptance for
 EVERY item: probe v5 green + C1 headless baselines to the digit
-(812 ≈ 1.8115, 62net ≈ 1.5291, loadcase 13 governing) + 12 Limtreboka
-ULS examples unchanged.
+(812 ≈ 1.8115, 62net ≈ 1.4927, loadcase 13 governing; 62net was 1.5291
+before #23 and #25) + the other timber examples unchanged (29 in total).
 
 **Order after the 2026-12-13 C1 probe:** 3 → 5 → 6 → 4, then the rest. Since items 3 and 5
 (2026-12-13) the C1 baseline runs headless through the XML runner (`Main_EC5_8("calculation")`
-per loadcase): 812 = 1.8115, 62net = 1.5291, loadcase 13. Since item 6 the geometry and
+per loadcase): 812 = 1.8115, 62net = 1.5291, loadcase 13 (62net is 1.4927 since #23 and #25). Since item 6 the geometry and
 a-distances are calculated in CORE (`CalculateConnectionGeometry`), so direct callers get
 them too; the probe (`docs/EC5-8 Headless Staged Probe.txt`, v5) is all green.
 
@@ -334,13 +334,17 @@ A branch merges only when ALL hold:
 1. **Clean build** of the library set with zero new warnings in touched
    procs: `NODELibrary\build.ps1` green (every library built and every
    module verified in a fresh cmaple session).
-2. **Layer gate green** (§3 grep) — no new forbidden symbols in CORE.
+2. **Layer gate** (§3 grep) — no new forbidden symbols in CORE. The grep
+   is not part of `build.ps1` yet and existing calls remain in CORE
+   (known debt), so compare the number of hits with `main`: it must not
+   rise.
 3. **Regression baselines to the digit**, using the harness:
-   - 12× Limtreboka ULS examples via XMLRunner, zero errors, etas
+   - Limtreboka ULS examples via XMLRunner, zero errors, etas
      identical to the validated set (esp. curved example 8);
    - C1 fastener once the headless path is green: 812 ≈ 1.8115,
-     62net ≈ 1.5291, governing loadcase 13, max ≈ 1.8115;
-   - growing set: C2–C5 adopt as their headless baselines get validated.
+     62net ≈ 1.4927, governing loadcase 13, max ≈ 1.8115;
+   - growing set, 29 timber examples at v1.8.0: also the other fastener
+     examples and the beams with openings (Limtreboka 18.1, 18.2).
 4. **Probe** (EC5-8 staged probe) all-green for any EC5-8-touching change.
 5. **Interactive spot check** in the GUI sheet for anything touching
    PRESENTATION (headless suites can't catch render regressions).
@@ -365,24 +369,25 @@ A branch merges only when ALL hold:
 Releases are **capability- or milestone-based, not calendar-based**:
 
 - Tag when a user-visible capability lands complete:
-  `v2026.1` — TimberDesignCheck GH runner (shipped);
-  `v2026.2` — XMLRunner, ULS validated (12 examples) *(tag now)*;
-  `v2026.3` — EC5-8 headless complete + C1 baseline green *(the finish
-  line of the current campaign)*;
-  later: layer-migration milestones `v2027.x` per cleared backlog phase.
+  `v1.7.0` — TimberDesignCheck GH runner;
+  `v1.8.0` — fastener design, beam with opening and XML runner in
+  Grasshopper, C1 baseline green (campaign COP-9);
+  later: 2nd generation Eurocodes (campaign COP-10).
 - Hotfix policy: a confirmed calculation *wrongness* (not crash) may skip
-  the queue — fix branch → minimum baselines → tag `vYYYY.x.n` immediately.
+  the queue — fix branch → minimum baselines → tag `v1.x.n` immediately.
   Crashes and conveniences wait their turn.
 - Never tag with an un-green baseline. A tag asserts: *these numbers were
   checked against the recorded baselines in this commit*.
 
 ### 5.4 Versioning
 
-- Tags: `v<year>.<capability>` , hotfixes `+.<n>`.
+- Tags: `v<major>.<minor>.<patch>`: a new capability raises minor, a
+  hotfix raises patch.
 - The XML `database version` attribute (currently `'2024.11'` /
   `'2025-01'`) bumps ONLY on file-format changes, independently of code
   tags — format compat is its own ledger.
-- Each tagged release ships a NOTES block: what changed, which baselines
+- Each tagged release ships release notes (`docs/Release Notes <tag>.md`,
+  from v1.8.0; the tag message is a short version): what changed, which baselines
   were rerun, known limitations (e.g. multi-position XML files).
 
 ---
@@ -462,6 +467,7 @@ Releases are **capability- or milestone-based, not calendar-based**:
 | 2026-12-27 | §4 | Settings shown in the sheets, Grasshopper and the results (#12, #13) | Two read-only fields in the sheets; optional inputs on ProjectParameters; line in the output `versions` of the runners |
 | 2026-12-27 | §4 | Schema for the XML files (#32) | `NODEMaple.xsd` rewritten, `Check-XML.ps1` checks files against it without Maple; run it when the export or the examples change. Six unused attributes removed from Limtreboka example 19 |
 | 2026-12-27 | §4 | Warning on import of XML files that do not match the schema (#32) | New module `NODEXMLSchema` in Utils, rules read from `NODEMaple.xsd` at build time; rebuild Utils after a change of the schema |
+| 2026-12-27 | §4, §5.2–5.4 | Tag scheme `v1.x.y` instead of `v<year>.x`; 62net baseline 1.4927; 29 timber examples as baselines; layer gate compared with `main`; release notes as a file | Preparation of v1.8.0: the tags never followed the year scheme, and the baselines still had the values from before #23 and #25 |
 
 ---
 
