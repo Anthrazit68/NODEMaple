@@ -12,7 +12,7 @@
 # sets with their entries sorted by their own text form, so the same data
 # always gives the same file. Reading the text back gives the same value.
 #
-# Included by build/Timber.mpl, build/Steel.mpl and build/Concrete.mpl before
+# Included by build/Utils.mpl, build/Timber.mpl, build/Steel.mpl and build/Concrete.mpl before
 # the Create scripts run. Build-time helper only - not part of any library.
 
 NODESortedString := proc(x)

@@ -422,14 +422,12 @@ EC5_617 := proc()
 	V_zd := WhateverYouNeed["calculations"]["loadcases"][loadcase]["V_zd"];
 
 	# start calculation
+	kcr := k_cr(timbertype);
 	if timbertype = "Solid timber" then
-		kcr := 0.67;		# for konstruksjonstre
 		kn := 5			# (6.63)
 	elif timbertype = "Glued laminated timber" then
-		kcr := 0.8;		# glulam
 		kn := 6.5			# (6.63)
 	else
-		kcr := 1;
 		kn := 4.5			# (LVL, 6.63)
 	end if;
 

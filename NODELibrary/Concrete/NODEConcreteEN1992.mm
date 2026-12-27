@@ -108,9 +108,9 @@ NODEConcreteEN1992 := module()
             epsilon_cu3 := (2.6 + 35 * ((90 - f_ck / Unit('MPa')) / 100)^4) / 1000;
         end if;
         
-        gamma_C  := 1.5;
-        alpha_cc := 0.85;
-        alpha_ct := 0.85;
+        gamma_C  := NODEConcreteAnnex:-Value("EN 1992-1-1", "gamma_C", "Concrete");
+        alpha_cc := NODEConcreteAnnex:-Value("EN 1992-1-1", "alpha_cc", "Concrete");
+        alpha_ct := NODEConcreteAnnex:-Value("EN 1992-1-1", "alpha_ct", "Concrete");
 
         # Design values for concrete
         f_cd  := alpha_cc * f_ck / gamma_C;
@@ -147,7 +147,7 @@ NODEConcreteEN1992 := module()
         # Reinforcement steel parameters (B500NC)
         E_s     := 200000 * Unit('MPa');
         f_yk    := 500 * Unit('MPa');
-        gamma_s := 1.15;
+        gamma_s := NODEConcreteAnnex:-Value("EN 1992-1-1", "gamma_S", "Reinforcement");
         f_yd    := f_yk / gamma_s;
 		
         materialdata["name_steel"] := "B500NC";

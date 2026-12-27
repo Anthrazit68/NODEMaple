@@ -590,13 +590,7 @@ calculate_BeamWithOpening := proc(WhateverYouNeed::table)
 	l_ad := openingResult["l_ad"];
 
 	# kcr
-	if WhateverYouNeed["materialdata"]["timbertype"] = "Solid timber" then
-		kcr := 0.67;		# for konstruksjonstre
-	elif WhateverYouNeed["materialdata"]["timbertype"] = "Glued laminated timber" then
-		kcr := 0.8;		# glulam
-	else
-		kcr := 1;
-	end if;
+	kcr := k_cr(WhateverYouNeed["materialdata"]["timbertype"]);
 
 	# reinforcement with screws, check minimum distances
 	if opening["reinforcement"] = "interior" then			

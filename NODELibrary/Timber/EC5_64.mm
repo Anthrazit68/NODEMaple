@@ -45,13 +45,7 @@ EC5_643 := proc()
 
 	# check shear
 	# (6.13)
-	if timbertype = "Solid timber" then
-		kcr := 0.67		# for solid timber
-	elif timbertype = "Glued laminated timber" then
-		kcr := 0.8		# for glued laminated timber (NA.6.13a)
-	else
-		kcr := 1
-	end if;
+	kcr := k_cr(timbertype);
 	
 	# EC5_617();						# check shear
 	tau_d_64 := convert(max(evalf(1.5 * V_yd / (kcr * A)), evalf(1.5 * V_zd / (kcr * A))), 'units', 'MPa');	

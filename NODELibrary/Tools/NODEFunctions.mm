@@ -260,8 +260,8 @@ NODEFunctions := module()
 		warnings := WhateverYouNeed["warnings"];
 
 		# NS-EN 1990, tabell NA.A1.2(A)
-		gamma_G := 1.35;
-		gamma_Q := 1.5;
+		gamma_G := NODELoadsAnnex:-Value("EN 1990", "gamma_G", "Loads");
+		gamma_Q := NODELoadsAnnex:-Value("EN 1990", "gamma_Q", "Loads");
 
 		if ComponentExists("TextArea_gamma_G") then
 			SetProperty("TextArea_gamma_G", 'value', gamma_G)

@@ -4,6 +4,15 @@
 #   command line:      see build.ps1 (target = path to the .maple workbook)
 # $include paths are relative to the NODELibrary folder.
 
+$include "Tools/NODESortedString.mm"   # deterministic Data_*.mm output
+
+$include "Tools/Create_NODENationalAnnex.mm"
+CreateNationalAnnex(["EN 1990"], [
+	["EN 1990", "gamma_G", "Loads"],
+	["EN 1990", "gamma_Q", "Loads"]], "Tools/Data_NODELoadsAnnex.mm"):
+$include "Tools/NODELoadsAnnex.mm"
+savelib('NODELoadsAnnex', target):
+
 $include "Tools/NODEFunctions.mm"
 savelib('NODEFunctions', target):
 

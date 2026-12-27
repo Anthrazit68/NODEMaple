@@ -70,9 +70,9 @@ NODESteelEN1993 := module()
 		if WhateverYouNeed["calculations"]["code"] = "norwegian" then
 
 			# NS-EN 1993-1-1 2005 NA.6.1(1)2B (buildings)
-			gamma_M0 := 1.05;
-			gamma_M1 := 1.05;
-			gamma_M2 := 1.25;
+			gamma_M0 := NODESteelAnnex:-Value("EN 1993-1-1", "gamma_M0", "Buildings");
+			gamma_M1 := NODESteelAnnex:-Value("EN 1993-1-1", "gamma_M1", "Buildings");
+			gamma_M2 := NODESteelAnnex:-Value("EN 1993-1-1", "gamma_M2", "Buildings");
 
 		else
 			# NS-EN 1993-1-1 2005 6.1(1)2B (buildings)
