@@ -345,15 +345,15 @@ calculate_amin_alpha := proc(part::string)
 #		end if;
   
 		# 8.7.2
-		if chosenFastener = "Screw" and axiallyLoaded = "true" then
+		if chosenFastener = "Screw" and axiallyLoaded = true then		# boolean, set in Main_EC5_8 (backlog #33)
 			if evalb(t[part] < 12 * d) then
 			# if evalb(t[part] < 12 * d) then
 				# Alert("axiallyLoaded skrue, t < 12*d");		# litt usikker p� om det er et krav eller noe annet som st�r i standarden
 				comments[cat("872_", part)] := "8.7.2(2) axially Loaded screw, t < 12*d, check minimumdistance"
 			end if;
 		
-			a1_min[part] := max(a1_min[part], 7 * d);					
-			a2_min[part] := max(a2_min[part], 5 * d);		
+			a1_min[part] := max(a1_min[part], 7 * d / red_steel);		# red_steel (8.3.1.4, applied below) does not reduce 8.7.2					
+			a2_min[part] := max(a2_min[part], 5 * d / red_steel);		
 			a3c_min[part] := max(a3c_min[part], 10 * d);
 			a3t_min[part] := max(a3t_min[part], 10 * d);
 			a4c_min[part] := max(a4c_min[part], 4 * d);			
@@ -494,7 +494,7 @@ calculate_amin_max := proc()
 			next
 		end if;
 
-		if structure["connection"][cat("connection", part)] = "Timber" and structure["connection"][cat("connection", part)] = "Timber" then
+		if structure["connection"]["connection1"] = "Timber" and structure["connection"]["connection2"] = "Timber" then
 			red_steel := 1;
 			if assigned(comments["red_steel"]) then
 				comments["red_steel"] := evaln(comments["red_steel"])
@@ -683,14 +683,14 @@ calculate_amin_max := proc()
 			end if;
   
 			# 8.7.2
-			if chosenFastener = "Screw" and WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] = "true" then
+			if chosenFastener = "Screw" and WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] = true then		# boolean, set in Main_EC5_8 (backlog #33)
 				if evalb(t[part] < 12 * d) then
 					# Alert("axiallyLoaded skrue, t < 12*d");		# litt usikker p� om det er et krav eller noe annet som st�r i standarden
 					comments[cat("872_", part)] := "8.7.2 axiallyloaded screw, t < 12*d not fulfilled"
 				end if;
 		
-				a1_min_max[part] := max(a1_min_max[part], 7 * d);		
-				a2_min_max[part] := max(a2_min_max[part], 5 * d);
+				a1_min_max[part] := max(a1_min_max[part], 7 * d / red_steel);		# red_steel (8.3.1.4, applied below) does not reduce 8.7.2		
+				a2_min_max[part] := max(a2_min_max[part], 5 * d / red_steel);
 				a3c_min_max[part] := max(a3c_min_max[part], 10 * d);			
 				a3t_min_max[part] := max(a3t_min_max[part], 10 * d);			
 				a4c_min_max[part] := max(a4c_min_max[part], 4 * d);			
