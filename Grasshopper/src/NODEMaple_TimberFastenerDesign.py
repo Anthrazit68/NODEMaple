@@ -133,7 +133,8 @@
 #                         result must not be used as it is
 #   saved               : True if the XML file was written to xml_path
 #                         (always False when write_file=False)
-#   versions            : Maple version and installation, then one line
+#   versions            : Maple version and installation, Eurocode
+#                         generation and national annex, then one line
 #                         per NODEMaple library: build time, Maple used
 #                         to build, Git commit, workbook loaded
 #   debug               : versions, header (XML file, loadcases), the raw
@@ -208,7 +209,7 @@ def _steel_material(m):
 def fastener_xml(conn, env, members, fastener, washer, shearconn,
                  patterns, loads, netsection, active_pattern=1,
                  na_de_814=True, position=("GH", "Grasshopper fastener design"),
-                 project=("", "", "")):
+                 project=("", "", ""), code=("1", "NO")):
     """Plain Grasshopper values -> NODEMaple XML text (Section 8)."""
     # steel member: the one whose connection material is "Steel" (1 = outside,
     # 2 = inside); it goes to the sheet's "steel" fields, as in the sheet
@@ -249,7 +250,8 @@ def fastener_xml(conn, env, members, fastener, washer, shearconn,
     sheet = {"ft,0,d": "f t,0,d", "fc,0,d": "f c,0,d"}
 
     sc, ldc = env["service_class"], env["load_duration_class"]
-    act = {"activeloadcase": loads[0]["name"], "activematerial": "",
+    act = {"generation": code[0], "national_annex": code[1],
+           "activeloadcase": loads[0]["name"], "activematerial": "",
            "activesection": "", "activeFastenerPattern": active_name,
            "calculate_814_NA_DE": "true" if na_de_814 else "false"}
     bout1 = conn.get("bout1")
@@ -550,12 +552,17 @@ def version_lines(raw, maple_root):
     Reads the REC|env lines NODEBridge:-Session prints first:
       REC|env|maple|<running Maple>
       REC|env|library|<lib>|<built>|<built with Maple>|<commit>|<workbook>
+    and the settings of the calculation from NODEBridge:-RunLoadcases:
+      REC|env|code|<Eurocode generation>|<national annex>
     raw=None (dry run) gives the Maple installation only."""
-    maple, libs = None, []
+    maple, code, libs = None, [], []
     for s in (raw or "").splitlines():
         p = s.strip().split("|")
         if p[:3] == ["REC", "env", "maple"] and len(p) >= 4:
             maple = p[3]
+        elif p[:3] == ["REC", "env", "code"] and len(p) >= 5:
+            code = ["Design code: Eurocode generation %s, national annex %s"
+                    % (p[3], p[4])]
         elif p[:3] == ["REC", "env", "library"] and len(p) >= 8:
             if p[4] == "no build stamp":
                 libs.append("%s: no build stamp (rebuild the library)" % p[3])
@@ -567,7 +574,7 @@ def version_lines(raw, maple_root):
     if not libs:
         libs = ["libraries: no version information - NODELibrary.Utils.maple "
                 "was built before the version stamp, rebuild it"]
-    return out + libs
+    return out + code + libs
 
 
 def show_warnings(raw, err):
@@ -687,6 +694,7 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
                 P = json.loads(str(project))
             except ValueError:
                 _fail("project input is not valid JSON")
+        code = (str(P.get("generation") or "1"), str(P.get("national_annex") or "NO"))
         P = dict((k, str(P.get(k, "") or "")) for k in
                  ("project_number", "project_title", "client", "position_number", "position_text"))
 
@@ -727,7 +735,8 @@ def TimberFastenerDesign(project, conn, members, service_class, load_duration, f
                            list(patterns), loads, netsection,
                            active_pattern, calculate_814_NA_DE,
                            position=(P["position_number"], P["position_text"]),
-                           project=(P["project_number"], P["project_title"], P["client"]))
+                           project=(P["project_number"], P["project_title"], P["client"]),
+                           code=code)
         names = [lc["name"] for lc in loads]               # input order
         steel = [k for k in ("1", "2") if conn["material" + k] == "Steel"]
         steel = steel[0] if steel else None

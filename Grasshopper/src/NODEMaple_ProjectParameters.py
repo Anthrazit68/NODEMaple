@@ -25,6 +25,10 @@
 #   client          : client
 #   position_number : position number of the calculation
 #   position_text   : position title of the calculation
+#   generation      : Eurocode generation, optional; empty = 1 (1st generation)
+#   national_annex  : national annex, optional; empty = NO (Norway)
+#                     (NODEMaple 1st generation supports only 1 / NO; other
+#                     combinations are refused by the calculation)
 # Output:
 #   project         : project data (JSON text)
 # Also used by NODEMaple_TimberFastenerDesign. Norwegian and German letters
@@ -50,10 +54,18 @@ def ascii_safe(s):
 def _s(v):
     return "" if v is None else ascii_safe(str(v).strip())
 
+def _generation(v):
+    """1, 1.0 or "1" -> "1"."""
+    s = _s(v)
+    return s[:-2] if s.endswith(".0") else s
+
 project = json.dumps({
     "project_number": _s(project_number),
     "project_title": _s(project_title),
     "client": _s(client),
     "position_number": _s(position_number),
     "position_text": _s(position_text),
+    # inputs may be missing on components made before they existed
+    "generation": _generation(globals().get("generation")) or "1",
+    "national_annex": _s(globals().get("national_annex")).upper() or "NO",
 })

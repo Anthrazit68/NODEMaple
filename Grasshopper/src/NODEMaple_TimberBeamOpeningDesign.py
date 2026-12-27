@@ -96,7 +96,8 @@
 #                         component. An ERROR means the opening is not allowed
 #                         as it is, even if every eta is below 1
 #   saved               : True if the XML file was written to xml_path
-#   versions            : Maple version and installation, then one line
+#   versions            : Maple version and installation, Eurocode
+#                         generation and national annex, then one line
 #                         per NODEMaple library
 #   debug               : versions, header, the raw Maple output; in a dry run
 #                         the XML text
@@ -141,9 +142,10 @@ CALCTYPE = "Timber beam with opening"
 
 def opening_xml(opening, member, loads, fastener=None,
                 position=("GH", "Grasshopper beam with opening"),
-                project=("", "", "")):
+                project=("", "", ""), code=("1", "NO")):
     """Plain Grasshopper values -> NODEMaple XML text."""
-    act = {"activeloadcase": loads[0]["name"], "activematerial": member["material_name"],
+    act = {"generation": code[0], "national_annex": code[1],
+           "activeloadcase": loads[0]["name"], "activematerial": member["material_name"],
            "activesection": member["section_name"]}
     lcs = []
     for lc in loads:
@@ -315,12 +317,17 @@ def version_lines(raw, maple_root):
     Reads the REC|env lines NODEBridge:-Session prints first:
       REC|env|maple|<running Maple>
       REC|env|library|<lib>|<built>|<built with Maple>|<commit>|<workbook>
+    and the settings of the calculation from NODEBridge:-RunLoadcases:
+      REC|env|code|<Eurocode generation>|<national annex>
     raw=None (dry run) gives the Maple installation only."""
-    maple, libs = None, []
+    maple, code, libs = None, [], []
     for s in (raw or "").splitlines():
         p = s.strip().split("|")
         if p[:3] == ["REC", "env", "maple"] and len(p) >= 4:
             maple = p[3]
+        elif p[:3] == ["REC", "env", "code"] and len(p) >= 5:
+            code = ["Design code: Eurocode generation %s, national annex %s"
+                    % (p[3], p[4])]
         elif p[:3] == ["REC", "env", "library"] and len(p) >= 8:
             if p[4] == "no build stamp":
                 libs.append("%s: no build stamp (rebuild the library)" % p[3])
@@ -332,7 +339,7 @@ def version_lines(raw, maple_root):
     if not libs:
         libs = ["libraries: no version information - NODELibrary.Utils.maple "
                 "was built before the version stamp, rebuild it"]
-    return out + libs
+    return out + code + libs
 
 
 def run_maple_script(script, maple_version=None, timeout=300):
@@ -442,11 +449,13 @@ def TimberBeamOpeningDesign(opening, member, loadcases, project=None, fastener=N
 
         if run and write_file and not xml_path:
             _fail("xml_path missing (required because write_file=True)")
+        code = (str(P.get("generation") or "1"), str(P.get("national_annex") or "NO"))
         P = dict((k, str(P.get(k, "") or "")) for k in
                  ("project_number", "project_title", "client", "position_number", "position_text"))
         xml = opening_xml(opening, member, loads, fastener,
                           position=(P["position_number"], P["position_text"]),
-                          project=(P["project_number"], P["project_title"], P["client"]))
+                          project=(P["project_number"], P["project_title"], P["client"]),
+                          code=code)
         names = [lc["name"] for lc in loads]               # input order
     trees = [DataTree[object]() for _ in range(4)]     # eta, check, etamax, code
     if not run:

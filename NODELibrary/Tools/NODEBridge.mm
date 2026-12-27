@@ -35,6 +35,8 @@
 #                                     build stamp of each library
 #                                     (build/BuildStamp.mpl); "no build
 #                                     stamp" in <built> for older builds
+#   REC|env|code|<generation>|<annex> settings the loadcases are calculated
+#                                     with, e.g. 1|NO
 #   REC|lv|text|<loadvariables>       REC|template|<key>|<value>
 #   REC|lcorder|text|<n1>|<n2>|...        REC|lc|<lc>|etamax|<eta>
 #   REC|eta|<lc>|<code>|<eta>         REC|code|<lc>|<code>|-
@@ -81,7 +83,7 @@ NODEBridge := module()
 
 	export Session, Environment, ImportXML, SetMember, RunLoadcases, ExportXML, RunXML, Registry;
 
-	local Call, PrepareEC5_6, PrepareEC5_8, PrepareOpening, ParseCheck, GoverningCheck, PrintDistances;
+	local Call, PrepareEC5_6, PrepareEC5_8, PrepareOpening, ParseCheck, RequireCodeContext, GoverningCheck, PrintDistances;
 
 	# --------------------------------------------------------------------------
 	# Per calculation type:
@@ -122,6 +124,19 @@ NODEBridge := module()
 			"material" = "timber"
 		])
 	]);
+
+	# --------------------------------------------------------------------------
+	# Stop if Eurocode generation and national annex are not supported
+	# (backlog #12, #13).
+	# --------------------------------------------------------------------------
+	RequireCodeContext := proc()
+		global WhateverYouNeed;
+		if not NODEFunctions:-CheckCodeContext(WhateverYouNeed["calculations"]["activesettings"], WhateverYouNeed["warnings"]) then
+			error "%1", StringTools:-Join(map(convert, [entries(WhateverYouNeed["warnings"], 'nolist')], string), "; ");
+		end if;
+		return NULL;
+	end proc;
+
 
 	# call a procedure of another library by its full name
 	Call := proc(pname::string)
@@ -278,6 +293,7 @@ NODEBridge := module()
 		if not assigned(WhateverYouNeed["bridge"]) then
 			error "no session - call NODEBridge:-Session first";
 		end if;
+		RequireCodeContext();		# before the annex values are looked up
 		try
 			Call("NODETimberEN1995:-GetMaterialdata", material, WhateverYouNeed);
 		catch:
@@ -455,9 +471,9 @@ NODEBridge := module()
 		end if;
 		reg := Registry[WhateverYouNeed["bridge"]];
 
-		if not NODEFunctions:-CheckCodeContext(WhateverYouNeed["calculations"]["activesettings"], WhateverYouNeed["warnings"]) then
-			error "%1", StringTools:-Join(map(convert, [entries(WhateverYouNeed["warnings"], 'nolist')], string), "; ");
-		end if;
+		RequireCodeContext();
+		printf("REC|env|code|%s|%s\n", WhateverYouNeed["calculations"]["activesettings"]["generation"],
+		       WhateverYouNeed["calculations"]["activesettings"]["national_annex"]);
 
 		if names = [] then
 			lcnames := sort([indices(WhateverYouNeed["calculations"]["loadcases"], 'nolist')]);
