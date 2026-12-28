@@ -215,6 +215,7 @@ them too; the probe (`docs/EC5-8 Headless Staged Probe.txt`, v5) is all green.
 | 32 | Schema (XSD) for the XML files | Done 2026-12-27: `NODELibrary/NODEMaple.xsd` rewritten from what the export writes, the choices in the sheets and the examples: sections 6 and 8, beam with opening, fastener group, several patterns and positions, `generation` and `national_annex`. It checks names, allowed choices, true/false, numbers and the kind of unit, that loadcase and pattern names are used once and that the active ones exist. `NODELibrary/Check-XML.ps1` checks files or folders without Maple (default: all examples). All 30 examples are valid; `Limtreboka example 19.xml` had six unused attributes with the old spelling (`Cutleft1` ...), removed, same results. Not checked: which loads belong to which calculation type, and whether materials and products exist. New attributes in the export must be added to the schema. Warning on import: `XMLTools:-Validate` ignores the schema, so the build of Utils translates `NODEMaple.xsd` to `Data_NODEXMLSchema.mm` (`Create_NODEXMLSchema.mm`) and `NODEXMLSchema:-Deviations` compares the file with it. The import gives one warning with the first five places, all are in the .log file; it never stops the import, so old files can still be read. If the import stops for another reason, `NODEBridge:-RunXML` adds the warning to the error. Names used twice and missing active names are only checked by `Check-XML.ps1`. Found with it: `NODEBridge:-ExportXML` after `ImportXML` writes unevaluated names (`materials[...]["f_mk"]`) for materials that are not the active one; no sheet or Grasshopper component does this today | interface | Done |
 | 33 | Minimum distances: rules that are never used | Found in #30, EC5_8_minimumdistance.mm. (1) 8.7.2, axially loaded screws (a1 7d, a2 5d, a3 10d, a4 4d): `axiallyLoaded` is stored as `true` but compared with the text "true", so these minimum distances are never applied; too small distances may be shown as OK. `calculate_amin_max` also runs before `axiallyLoaded` is set. (2) 8.3.1.4, nails between steel and timber: `calculate_amin_max` tests connection of the same member twice instead of member 1 and 2, so the reduction to 70 % is missing in "min any angle" (conservative) | calculation correctness | Done 2026-12-27: (1) `axiallyLoaded` is compared as a boolean and set at the start of Main_EC5_8 for every loadcase, before the minimum distances; the 70 % of 8.3.1.4 does not reduce the 8.7.2 distances. (2) the reduction is used in "min any angle" when one member is steel. Checked with a 6.5 mm screw as nail, predrilled, as bolt and with a steel plate: a1 45.5, a2 32.5, a3 65, a4 26 mm = 7d, 5d, 10d, 4d. The 29 timber examples, including their distances, are unchanged (none has an axially loaded screw) |
 | 34 | Bolt holes in the net moment of inertia | Found in the review for v1.8.0, EC5_81.mm (6.2 net section): the net area deducts bolt holes with d + 1 mm (10.4.3(1)), but the net moment of inertia `Inet` deducts them with d only, for timber and for steel plates. Slightly unconservative for the moment part with bolts; dowels in timber are correct (d, 10.4.4). Same in v1.7.1. Use the same hole diameter as the net area, then rerun the fastener examples: 6.2net is expected to change for examples with moment and holes deducted with d + 1 mm | calculation correctness | Open, after v1.8.0 |
+| 35 | Installation of the Grasshopper components | The user objects had to be copied by hand. `Install Grasshopper components.cmd` (double-click) copies them to the UserObjects folder and saves replaced files (`Grasshopper/Install-Userobjects.ps1`) | user convenience | Done 2026-12-28. Later: a package for the Rhino package manager (Yak); its documentation does not mention user objects, so this needs a test first. When a component is saved the next time, paste the script with the LGPL header |
 
 Items 12 and 13 share one mechanism (a "code context": generation + national annex) and should be
 designed together, after the headless blockers (3, 5, 6) are done.
@@ -320,12 +321,8 @@ it is the first customer of this architecture).
 
 - There is no mirror between the two servers; each push goes to one
   server explicitly. A plain `git push` goes to GitHub.
-- At a release: `git push codeberg main --tags`, then check that
-  Codeberg serves every workbook of `main` (LFS batch API, operation
-  download). Codeberg limits LFS storage per account.
-- Codeberg keeps only the workbook files of the current `main`. Older
-  workbook versions are removed on its LFS settings page after a
-  release; their complete history stays on GitHub.
+- Codeberg only gets the workbook files of the releases; the complete
+  history stays on GitHub. See §5.5 for the steps and the storage limits.
 
 ### 5.2 Definition of Merged
 
@@ -390,6 +387,37 @@ Releases are **capability- or milestone-based, not calendar-based**:
 - Each tagged release ships release notes (`docs/Release Notes <tag>.md`,
   from v1.8.0; the tag message is a short version): what changed, which baselines
   were rerun, known limitations (e.g. multi-position XML files).
+
+### 5.5 Publishing a release
+
+1. Commit all sources, then rebuild the five libraries in the current
+   Maple version. The `versions` output must show the commit without
+   "uncommitted changes". Run the baselines (§5.2) with these libraries
+   and commit them.
+2. Merge the campaign branch into `main`, tag it, and push `main` and the
+   tag to GitHub.
+3. Codeberg: upload only the workbooks of the release, then `main` and
+   the tag. A plain `git push codeberg main --tags` would send every
+   workbook version since the last release:
+
+   ```
+   git lfs push --object-id codeberg <ids from: git lfs ls-files -l main>
+   git push --no-verify codeberg main refs/tags/<tag>
+   ```
+
+   Then check that every workbook can be downloaded from Codeberg.
+4. Build the package: `python NODELibrary/build/make_package.py <tag>`.
+   Test it from a freshly unpacked copy.
+5. Create the release page on GitHub and Codeberg with the release notes
+   and attach the package. On Codeberg, tick "Hide automatically
+   generated archives": they do not contain the workbooks.
+6. Upload the package to Food4Rhino and update the version there.
+
+Codeberg limits the storage to 1.5 GiB for workbooks and packages and
+750 MiB for Git (675 MiB used at v1.8.0); a release adds about 360 MB. When
+space runs out, remove the workbooks of old releases on the LFS settings
+page. The number is only recalculated by a Git push; if "quota exceeded"
+remains after deleting, push a temporary branch and delete it again.
 
 ---
 
@@ -470,6 +498,7 @@ Releases are **capability- or milestone-based, not calendar-based**:
 | 2026-12-27 | §4 | Warning on import of XML files that do not match the schema (#32) | New module `NODEXMLSchema` in Utils, rules read from `NODEMaple.xsd` at build time; rebuild Utils after a change of the schema |
 | 2026-12-27 | §4, §5.2–5.4 | Tag scheme `v1.x.y` instead of `v<year>.x`; 62net baseline 1.4927; 29 timber examples as baselines; layer gate compared with `main`; release notes as a file | Preparation of v1.8.0: the tags never followed the year scheme, and the baselines still had the values from before #23 and #25 |
 | 2026-12-27 | §4 | Item 34 (bolt holes in the net moment of inertia) added | Review of the calculation changes for v1.8.0 |
+| 2026-12-28 | §4, §5.1, §5.5 | Steps for publishing a release; item 35 (installation of the Grasshopper components); folder Grasshopper under the LGPL, the rest stays GPL | v1.8.0: Codeberg refused the upload (storage), and its automatic archives do not contain the workbooks. Food4Rhino does not accept the GPL for Rhino and Grasshopper content |
 
 ---
 
