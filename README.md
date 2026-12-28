@@ -16,7 +16,8 @@ NODE rådgivende ingeniører AS does neither own this software nor is legally re
 
 # Download and Installation
 ## Download
-- Releases can be downloaded from Codeberg https://codeberg.org/Anthrazit68/NODEMaple (branch `main` and its release tags).
+- Download the file **NODEMaple-v….zip** of the latest release from [GitHub](https://github.com/Anthrazit68/NODEMaple/releases/latest) or [Codeberg](https://codeberg.org/Anthrazit68/NODEMaple/releases/latest), and unpack the complete file. It contains everything: Maple workbooks, libraries, Grasshopper components and examples.
+- Do not use the automatic "Source code" downloads: on Codeberg they do not contain the workbooks and libraries.
 - Development takes place on GitHub https://github.com/Anthrazit68/NODEMaple (all branches, including work in progress). The two are not mirrored: Codeberg is updated at each release.
 ## Maple
 - A valid license of Maple (see https://www.maplesoft.com/products/Maple/) is required to run this software. Usually the latest release of the program is required.
@@ -30,9 +31,11 @@ NODE rådgivende ingeniører AS does neither own this software nor is legally re
 
 ## Grasshopper
 - NODELibrary has to be installed first (see Maple installation above)
-- A valid license of Rhino (https://www.rhino3d.com) and Grasshopper is required to run Grasshopper components (in addition to a valid Maple license).
+- A valid license of Rhino 8 (https://www.rhino3d.com) is required to run Grasshopper components (in addition to a valid Maple license).
 - The Grasshopper components use the newest installed Maple. To choose a version, create the file **%APPDATA%\NODEMaple\settings.json** with the content `{"maple_version": "2026"}`, or connect the component input "maple_version". The environment variable MAPLE is not used (and is best not set, as it makes Maple start the wrong version).
-- Copy the files in the NODEMaple\Grasshopper\userobjects folder to the UserObjects folder (File - Special Folders - User Object Folder). Do this again after each update of NODEMaple.
+- Double-click "Install Grasshopper components.cmd" and restart Rhino. NODEMaple then shows in the list of components. Do this again after each update of NODEMaple.
+  - If Windows shows a warning ("Windows protected your PC"), choose "More info" and "Run anyway".
+  - You can also install by hand: copy the files in NODEMaple\Grasshopper\userobjects to the UserObjects folder (in Grasshopper: File - Special Folders - User Object Folder).
 - It is recommended to open and go through the delivered example files. Start Rhino and Grasshopper, and open them in the /Grasshopper/examples folder.
   - "NODEMaple Properties.gh": material and section properties for timber, steel and concrete material
   - "NODEMaple Timberdesign.gh": structural timber design according to EC5 section 6, Norwegian NA
@@ -76,7 +79,12 @@ I would like to thank everyone who helped with this project.
 - Grasshopper canvas bitmaps were generated using Google Gemini
 
 # License
-Copyright (C) 2024  Andreas Zieritz
+Copyright (C) 2024-2026  Andreas Zieritz
+
+- **Grasshopper components and examples** (everything in the folder /Grasshopper): GNU Lesser General Public License (LGPL), version 3 or later, see Grasshopper/LICENSE. This applies from v1.8.1, also to components whose script header still names the GPL.
+- **Everything else**, such as the Maple workbooks and libraries: GNU General Public License (GPL), version 3 or later, see LICENSE. The components start Maple as a separate program.
+
+For the parts under the GPL:
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
