@@ -1,0 +1,34 @@
+NODEMaple - Installation
+========================
+
+Requires a valid Maple license. Built and tested with Maple 2027.
+The Grasshopper components also require Rhino 8.
+
+Unpack the complete ZIP file first and keep the folder structure.
+
+Maple
+1. Open "Install NODELibrary.mw" in Maple and run it once.
+2. Close Maple and start it again.
+3. Open a workbook, for example NODETimber.maple.
+
+Grasshopper (optional, after the Maple part)
+1. Double-click "Install Grasshopper components.cmd". If Windows shows a
+   warning, choose "More info" and "Run anyway".
+2. Restart Rhino and Grasshopper. NODEMaple should show in the list.
+3. Open an example file in Grasshopper\examples and enable the canvas.
+
+You can also copy the files in Grasshopper\userobjects to the UserObjects
+folder of Grasshopper by hand (File - Special Folders - User Object Folder).
+
+The newest installed Maple is used. How to choose another version is
+described in README.md. Do not set the system variable MAPLE.
+
+Updating from an older version: install both parts again, and read the release
+notes in the docs folder first. Some results differ from v1.7.1.
+
+Source code, updates and contact:
+https://github.com/Anthrazit68/NODEMaple
+https://codeberg.org/Anthrazit68/NODEMaple
+
+License: Grasshopper folder GNU LGPL version 3 or later (Grasshopper\LICENSE),
+everything else GNU GPL version 3 or later (LICENSE). No warranty.
