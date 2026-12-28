@@ -853,7 +853,7 @@ EC5_62net := proc()
 	local structure, sectiondataAll, d, bout1, Anet, part, eqnumberOfLayers, numberOfBolts, alphaBeam, activeloadcase, F_hd, F_vd, F_Ed, F_xEd, alphaForce,
 		alpha, eta, f_t0d, usedcode, comments, fastener, intPointL, intPointR, fastenerPointlist, b, h, distance, yi, ind, I_d, I_d_part, Inet, FastenerGroup,
 		eta_F, eta_M, M_yd1, f_c0d, kh, sigma_t0d, sigma_c0d, sigma_md, f_md, connection, tolerance, i,
-		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes, checkvalue, tolerance_timber,
+		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes, checkvalue, tolerance_timber, d_hole,
 		M_net;
 
 	structure := WhateverYouNeed["calculations"]["structure"];
@@ -969,6 +969,13 @@ EC5_62net := proc()
 		else
 			part := substring(ind, 1);
 		end if;
+
+		# same hole diameter as in the net section area (backlog #34)
+		if part = "steel" then
+			d_hole := d + tolerance
+		else
+			d_hole := d + tolerance_timber
+		end if;
 		
 		b := sectiondataAll[part]["b"];
 		h := sectiondataAll[part]["h"];		
@@ -981,7 +988,7 @@ EC5_62net := proc()
 
 			yi := h/2 - min(distance[intPointL], distance[intPointR]) * Unit('mm');		# distance from centerline of beam to fastener
 
-			I_d := evalf(I_d + (b * d^3 / 12) + (yi^2 * b * d));
+			I_d := evalf(I_d + (b * d_hole^3 / 12) + (yi^2 * b * d_hole));
 				
 		end do;
 
