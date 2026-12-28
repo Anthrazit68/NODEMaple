@@ -31,7 +31,7 @@ AnnexA := proc()
 	shearplanes := fastenervalues["shearplanes"];
 	timberlayers := WhateverYouNeed["calculatedvalues"]["layers"];
 	warnings := WhateverYouNeed["warnings"];
-	gamma_M := NODETimberEN1995:-gamma_M("Connections"); 		# NS-EN 1995, NA.2.4.1
+	gamma_M := NODETimberEN1995:-gamma_M("Connections", WhateverYouNeed); 		# NS-EN 1995, NA.2.4.1
 
 	lvl := WhateverYouNeed["calculatedvalues"]["distance"]["dist"]["a_lvl"];
 	lvr := WhateverYouNeed["calculatedvalues"]["distance"]["dist"]["a_lvr"];
@@ -259,6 +259,32 @@ AnnexA := proc()
 end proc:
 
 
+checkCLT := proc(WhateverYouNeed::table)
+	description "warn if a timber member is CLT, which is calculated as a solid section (backlog #30)";
+	local part, isCLT, structure;
+
+	isCLT := false;
+
+	if WhateverYouNeed["calculations"]["calculationtype"] = "NS-EN 1995-1-1, Section 8: Fasteners" then
+		structure := WhateverYouNeed["calculations"]["structure"];
+		for part in ["1", "2"] do
+			if structure["connection"][cat("connection", part)] = "Timber"
+				and WhateverYouNeed["materialdataAll"][part]["timbertype"] = "CLT" then
+				isCLT := true
+			end if;
+		end do;
+	else
+		isCLT := evalb(WhateverYouNeed["materialdata"]["timbertype"] = "CLT")
+	end if;
+
+	if isCLT then		# level -2: recorded, no popup at every calculation
+		Alert("CLT: cross layers and rolling shear are not considered", WhateverYouNeed["warnings"], -2)
+	end if;
+
+	return NULL
+end proc:
+
+
 checkServiceclass := proc(WhateverYouNeed::table)
 	description "check fastener serviceclass against connection serviceclass";
 	local timber, serviceclass, warnings;
@@ -435,15 +461,17 @@ checkOpeningGeometry := proc(WhateverYouNeed::table)
 	
 	elif hd > 0.15*h then
 		reinforcmentType := "both";
-		if hd > 0.3*h then
-			reinforcmentType := "exterior";
-		end if
 
 	elif WhateverYouNeed["materialdata"]["serviceclass"] = "3" then	# Limtreboka, p. 88, bottom page
 		reinforcmentType := "both";
 
 	end if;
-	
+	# interior reinforcement (screws) only up to hd = 0.3*h (limtreboka example 18, fig. 18.2); checked last,
+	# as the conditions above always apply for such openings and would hide it
+	if hd > 0.3*h then
+		reinforcmentType := "exterior";
+	end if;
+
 	openingResult["reinforcmentType"] := reinforcmentType;
 
 	# check chosen reinforcement type
@@ -528,7 +556,7 @@ calculate_BeamWithOpening := proc(WhateverYouNeed::table)
 	# define local variables
 	structure := WhateverYouNeed["calculations"]["structure"];
 	warnings := WhateverYouNeed["warnings"];
-	gamma_M := NODETimberEN1995:-gamma_M("Connections"); 		# NS-EN 1995, NA.2.4.1
+	gamma_M := NODETimberEN1995:-gamma_M("Connections", WhateverYouNeed); 		# NS-EN 1995, NA.2.4.1
 	k_mod := WhateverYouNeed["materialdata"]["k_mod"];
 	opening :=  structure["opening"];
 	hd := opening["opening_hd"];
@@ -544,8 +572,9 @@ calculate_BeamWithOpening := proc(WhateverYouNeed::table)
 	f_t90d := WhateverYouNeed["materialdata"]["f_t90d"];
 	f_vd := WhateverYouNeed["materialdata"]["f_vd"];
 	loadcase := WhateverYouNeed["calculations"]["activesettings"]["activeloadcase"];
-	F_vd := WhateverYouNeed["calculations"]["loadcases"][loadcase]["F_vd"];
-	M_yd := WhateverYouNeed["calculations"]["loadcases"][loadcase]["M_yd"];	
+	# section forces at the edge of the opening; only their size matters, a negative V would give negative eta
+	F_vd := abs(WhateverYouNeed["calculations"]["loadcases"][loadcase]["F_vd"]);
+	M_yd := abs(WhateverYouNeed["calculations"]["loadcases"][loadcase]["M_yd"]);
 	fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
 	ls := structure["fastener"]["fastener_ls"];									# length of fastener
 
@@ -561,13 +590,7 @@ calculate_BeamWithOpening := proc(WhateverYouNeed::table)
 	l_ad := openingResult["l_ad"];
 
 	# kcr
-	if WhateverYouNeed["materialdata"]["timbertype"] = "Solid timber" then
-		kcr := 0.67;		# for konstruksjonstre
-	elif WhateverYouNeed["materialdata"]["timbertype"] = "Glued laminated timber" then
-		kcr := 0.8;		# glulam
-	else
-		kcr := 1;
-	end if;
+	kcr := k_cr(WhateverYouNeed["materialdata"]["timbertype"], WhateverYouNeed);
 
 	# reinforcement with screws, check minimum distances
 	if opening["reinforcement"] = "interior" then			
@@ -668,12 +691,17 @@ calculate_BeamWithOpening := proc(WhateverYouNeed::table)
 		
 		# check for screw length > 2 * l_ad see calculate_t
 
-		eta["FaxR"] := evalf(F_t90d / fastenervalues["F_axRd_fastener"]);		# all shearforce must be taken by screws
+		# F_axRd_fastener is the capacity of one screw (incl. n_ef), F_t90d is taken by all screws on one side
+		eta["FaxR"] := evalf(F_t90d / (fastener["numberOfFasteners"] * fastenervalues["F_axRd_fastener"]));		# all shearforce must be taken by screws
 
-		tau_efd := convert(evalf(F_t90d / (fastener["numberOfFasteners"] * d * Pi * min(entries(l_ad)))), 'units', 'N/mm^2');	#	(limtreboka 5-15)
-		f_k1d := convert(f_k1k(min(entries(l_ad))) * k_mod / gamma_M, 'units', 'N/mm^2');
-		eta["tau_efd"] := evalf( f_k1d / tau_efd);
-		openingResult["tau_efd"] := tau_efd;
+		# glue line shear (limtreboka 5-15) only for glued-in rods; for screws the withdrawal
+		# capacity (FaxR) takes its place, as in Limtreboka example 18 (backlog #26)
+		if fastener["chosenFastener"] <> "Screw" then
+			tau_efd := convert(evalf(F_t90d / (fastener["numberOfFasteners"] * d * Pi * min(entries(l_ad)))), 'units', 'N/mm^2');	#	(limtreboka 5-15)
+			f_k1d := convert(f_k1k(min(entries(l_ad))) * k_mod / gamma_M, 'units', 'N/mm^2');
+			eta["tau_efd"] := evalf(tau_efd / f_k1d);
+			openingResult["tau_efd"] := tau_efd;
+		end if;
 
 		# shear at opening with inner reinforcement
 		tau_max :=  convert(evalf(K_max * 1.5 * F_vd / (kcr * b * (h - hd))), 'units', 'N'/'mm^2');

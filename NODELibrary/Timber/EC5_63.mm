@@ -326,6 +326,8 @@ calculate_k_64 := proc()
 	k_64["k_vol"] := k_vol;
 	k_64["V"] := V;		# [m3]
 
+	WhateverYouNeed["results"]["k_64"] := eval(k_64);		# store before render (contract §2.3, backlog #7)
+
 	if ComponentExists("TextArea_k_dis") and ComponentExists("TextArea_k_m_alpha") and ComponentExists("TextArea_k_l") and ComponentExists("TextArea_k_p") and ComponentExists("TextArea_k_r")
 		and ComponentExists("TextArea_k_vol") and ComponentExists("TextArea_V") then 
 			
@@ -340,6 +342,5 @@ calculate_k_64 := proc()
 		SetProperty("TextArea_V", 'value', round2(convert(k_64["V"], 'unit_free'), 2));
 	end if;
 
-	WhateverYouNeed["results"]["k_64"] := eval(k_64);
 	# return eval(k_64)
 end proc:

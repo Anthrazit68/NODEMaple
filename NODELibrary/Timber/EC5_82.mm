@@ -25,7 +25,7 @@ calculate_F_vR := proc(alpha::table)
 
 	# local variables
 	warnings := WhateverYouNeed["warnings"];
-	gamma_M := NODETimberEN1995:-gamma_M("Connections"); 		# NS-EN 1995, NA.2.4.1
+	gamma_M := NODETimberEN1995:-gamma_M("Connections", WhateverYouNeed); 		# NS-EN 1995, NA.2.4.1
 	structure := WhateverYouNeed["calculations"]["structure"];
 	materialdataAll := WhateverYouNeed["materialdataAll"];
 	sectiondataAll := WhateverYouNeed["sectiondataAll"];
@@ -75,7 +75,9 @@ calculate_F_vR := proc(alpha::table)
 			t_eff["1o"] := bout1
 		end if;	
 			
-		if shearplanes = 1 or fastenervalues["SingleShearplane"] = true or OutsideLayerDifferent then
+		# more than 2 shear planes: the outer shear planes use these modes too
+		# (F_vRkfin below), also when all lamellas have the same thickness
+		if shearplanes = 1 or fastenervalues["SingleShearplane"] = true or OutsideLayerDifferent or shearplanes > 2 then
 		
 			F_vRk["a"] := evalf(f_hk["1"] * t_eff["1o"] * d);
 		
@@ -305,7 +307,7 @@ calculate_F_vR := proc(alpha::table)
 
 			else
 
-				Alert(cat("Warning: Steel - timber connection with undefined fastener ",calculatedFastener, " and ", shearplanes, "shearplanes", warnings, 3))
+				Alert(cat("Steel - timber connection with undefined fastener ", calculatedFastener, " and ", shearplanes, " shearplanes"), warnings, 3)
 
 			end if;
 			
@@ -538,14 +540,15 @@ calculate_F_vR := proc(alpha::table)
 	# F_vRd is for one fastener, all shearplanes
 	F_vRd := eval(F_vRkfin * k_mod / gamma_M);
 	
-	if ComponentExists("TextArea_gamma_M") then
-		SetProperty("TextArea_gamma_M", 'value', round2(gamma_M, 2))
-	end if;
-	
+	# store before render (contract §2.3, backlog #7)
 	fastenervalues["alpha_rope"] := alpha_rope;
 	fastenervalues["F_vRk"] := F_vRkfin;
 	fastenervalues["F_vRd"] := F_vRd;
 	fastenervalues["F_vRk_ind"] := F_vRk;		# all indexed values
+
+	if ComponentExists("TextArea_gamma_M") then
+		SetProperty("TextArea_gamma_M", 'value', round2(gamma_M, 2))
+	end if;
 	
 end proc:
 

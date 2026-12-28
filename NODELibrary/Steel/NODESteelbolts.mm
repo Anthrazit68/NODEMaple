@@ -53,11 +53,11 @@ $include "Steel/Data_NODESteelbolts.mm"
         end if;
     end proc:
 
-    F_tRd := proc(bolt::string, boltgrade::string, countersunk::boolean)
+    F_tRd := proc(bolt::string, boltgrade::string, countersunk::boolean, WhateverYouNeed::table := table())
         local gammaM2, capacity, k2;
         uses NODEFunctions;
     
-        gammaM2 := 1.25;
+        gammaM2 := NODESteelAnnex:-Value("EN 1993-1-8", "gamma_M2", "Bolts", WhateverYouNeed);
         if countersunk then
             k2 := 0.63;
         else

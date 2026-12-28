@@ -345,15 +345,15 @@ calculate_amin_alpha := proc(part::string)
 #		end if;
   
 		# 8.7.2
-		if chosenFastener = "Screw" and axiallyLoaded = "true" then
+		if chosenFastener = "Screw" and axiallyLoaded = true then		# boolean, set in Main_EC5_8 (backlog #33)
 			if evalb(t[part] < 12 * d) then
 			# if evalb(t[part] < 12 * d) then
 				# Alert("axiallyLoaded skrue, t < 12*d");		# litt usikker p� om det er et krav eller noe annet som st�r i standarden
 				comments[cat("872_", part)] := "8.7.2(2) axially Loaded screw, t < 12*d, check minimumdistance"
 			end if;
 		
-			a1_min[part] := max(a1_min[part], 7 * d);					
-			a2_min[part] := max(a2_min[part], 5 * d);		
+			a1_min[part] := max(a1_min[part], 7 * d / red_steel);		# red_steel (8.3.1.4, applied below) does not reduce 8.7.2					
+			a2_min[part] := max(a2_min[part], 5 * d / red_steel);		
 			a3c_min[part] := max(a3c_min[part], 10 * d);
 			a3t_min[part] := max(a3t_min[part], 10 * d);
 			a4c_min[part] := max(a4c_min[part], 4 * d);			
@@ -480,10 +480,10 @@ calculate_amin_max := proc()
 		if assigned(materialdataAll[part]["rho_k"]) then
 			rho_k[part] := materialdataAll[part]["rho_k"]
 		end if;
-		if assigned(materialdataAll[part]["b"]) then
+		if assigned(sectiondataAll[part]["b"]) then
 			t[part] := sectiondataAll[part]["b"]
 		end if;
-		if assigned(materialdataAll[part]["h"]) then
+		if assigned(sectiondataAll[part]["h"]) then
 			h[part] := sectiondataAll[part]["h"]
 		end if;
 	end do;
@@ -494,7 +494,7 @@ calculate_amin_max := proc()
 			next
 		end if;
 
-		if structure["connection"][cat("connection", part)] = "Timber" and structure["connection"][cat("connection", part)] = "Timber" then
+		if structure["connection"]["connection1"] = "Timber" and structure["connection"]["connection2"] = "Timber" then
 			red_steel := 1;
 			if assigned(comments["red_steel"]) then
 				comments["red_steel"] := evaln(comments["red_steel"])
@@ -683,14 +683,14 @@ calculate_amin_max := proc()
 			end if;
   
 			# 8.7.2
-			if chosenFastener = "Screw" and WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] = "true" then
+			if chosenFastener = "Screw" and WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] = true then		# boolean, set in Main_EC5_8 (backlog #33)
 				if evalb(t[part] < 12 * d) then
 					# Alert("axiallyLoaded skrue, t < 12*d");		# litt usikker p� om det er et krav eller noe annet som st�r i standarden
 					comments[cat("872_", part)] := "8.7.2 axiallyloaded screw, t < 12*d not fulfilled"
 				end if;
 		
-				a1_min_max[part] := max(a1_min_max[part], 7 * d);		
-				a2_min_max[part] := max(a2_min_max[part], 5 * d);
+				a1_min_max[part] := max(a1_min_max[part], 7 * d / red_steel);		# red_steel (8.3.1.4, applied below) does not reduce 8.7.2		
+				a2_min_max[part] := max(a2_min_max[part], 5 * d / red_steel);
 				a3c_min_max[part] := max(a3c_min_max[part], 10 * d);			
 				a3t_min_max[part] := max(a3t_min_max[part], 10 * d);			
 				a4c_min_max[part] := max(a4c_min_max[part], 4 * d);			
@@ -769,7 +769,7 @@ end proc:
 
 PrintMinimumdistance := proc(part)
 	description "Write minimumdistance to document";
-	local j, variables, warnings, var, varmin, varmin_max, distance;
+	local j, variables, warnings, var, varmin, varmin_max, distance, colour;
 
 	warnings := WhateverYouNeed["warnings"];
 	distance := WhateverYouNeed["calculatedvalues"]["distance"];
@@ -803,21 +803,25 @@ PrintMinimumdistance := proc(part)
 			end if;
 				
 			if part <> "steel" and round(distance[var]) >= round(distance[varmin_max]) then
-				SetProperty(cat("TextArea_", var), 'fillcolor', "green");
+				colour := "green";
 
 			elif part <> "steel" and round(distance[var]) <= round(distance[varmin_max]) and round(distance[var]) >= round(distance[varmin]) then
-				SetProperty(cat("TextArea_", var), 'fillcolor', "DarkOrange");
+				colour := "DarkOrange";
 
 			elif part = "steel" and round(distance[var]) >= round(distance[varmin]) then
-				SetProperty(cat("TextArea_", var), 'fillcolor', "green");
+				colour := "green";
 			
 			elif round(distance[var]) < round(distance[varmin]) then
-				SetProperty(cat("TextArea_", var), 'fillcolor', "red");
-				Alert(cat(var, ": distance below required minimumdistance"), warnings, 2);
+				colour := "red";
+				Alert(cat(var, ": distance below required minimumdistance"), warnings, 2);		# CORE: recorded also headless
 
 			else
-				SetProperty(cat("TextArea_", var), 'fillcolor', "black");
+				colour := "black";
 		
+			end if;
+
+			if NODEPresentation:-GuiActive() then
+				SetProperty(cat("TextArea_", var), 'fillcolor', colour);
 			end if;
 		end if;
 	end do

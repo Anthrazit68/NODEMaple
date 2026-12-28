@@ -205,6 +205,19 @@ NODETimberGUI := module()
                 results["A_622"] := eval(WhateverYouNeed["sectiondata"]["b"] * structure["code_622"]["h_622"])
             end if;
 
+            NODETimberEN1995:-checkCLT(WhateverYouNeed);		# backlog #30
+
+            # 6.4 k-factors (k_m_alpha, k_r, k_l, k_p, k_vol, k_dis) - computed
+            # in the calculation (backlog #10). Previously only
+            # ReadComponentsSpecific_EC5_6 computed them, and only for the
+            # actions all/section(s)/64: missing in headless runs, and k_m_alpha
+            # (which uses the design strengths, so k_mod and gamma_M) stale
+            # after a change of strength class, service class or load
+            # duration class.
+            if assigned(structure["code_64"]["ConstructionType"]) and WhateverYouNeed["materialdata"]["material"] = "timber" then
+                NODETimberEN1995:-calculate_k_64();
+            end if;
+
             if action = "CalculateAllLoadcases" or action = "calculateAllLoadcasesCleanup" then		# don't reset calculated values
 
                 # updateComponents := false
@@ -212,9 +225,12 @@ NODETimberGUI := module()
             elif action = "calculation" or calculations["autocalc"] then
                 
                 # when running calculation of singular loadcase, global utilization values might not be correct anymore
-                SetProperty("TextArea_etamax_max", 'enabled', "false");
-                SetProperty("TextArea_loadcaseMax", 'enabled', "false");
-                SetProperty("TextArea_warningsAll", 'enabled', "false");			
+                disableTextAreaEtaMax(WhateverYouNeed);	# grey out all envelope fields, incl. per-check max
+                if NODEPresentation:-GuiActive() then		# headless callers (bridge, scripts) have no sheet
+                    SetProperty("TextArea_etamax_max", 'enabled', "false");
+                    SetProperty("TextArea_loadcaseMax", 'enabled', "false");
+                    SetProperty("TextArea_warningsAll", 'enabled', "false");
+                end if;
             
             else
 
@@ -228,8 +244,7 @@ NODETimberGUI := module()
                     HighlightResults(WhateverYouNeed["componentvariables"]["var_resultsdetails"], "deactivate");
                 end if;
             else
-                Alert("Undefined variable suppress_gui", warnings, 1);
-                DEBUG();
+                Alert("Undefined variable suppress_gui", warnings, 2);	# recorded; DEBUG() removed - it halts headless runs
             end if;
 
             # get force from loadcases[loadcase]
@@ -314,7 +329,7 @@ NODETimberGUI := module()
 
         catch:
             # the run died mid-flight: report and re-raise
-            Alert(cat("Calculation aborted with error: ", lastexception[1], " — calculatingAllLoadcases flag reset"), warnings, 2);
+            Alert(cat("Calculation aborted with error: ", lastexception[1], " - calculatingAllLoadcases flag reset"), warnings, 2);
             error;   # bare 'error' re-raises the caught exception
 
         finally:
@@ -606,6 +621,7 @@ NODETimberGUI := module()
         calculations["loadvariables"] := calculations["loadvariables"] union var_loadvariables;
 
         WhateverYouNeed["componentvariables"]["var_connection_cut"] := var_connection_cut;
+        WhateverYouNeed["componentvariables"]["var_connection_netsection"] := {"Anet_pargrain1", "Anet_pargrain2"};	# 6.2net: "f t,0,d" / "f c,0,d" (backlog #4)
         WhateverYouNeed["componentvariables"]["var_connection_length"] := var_connection_length;
         WhateverYouNeed["componentvariables"]["var_connection_angle"] := var_connection_angle;
         WhateverYouNeed["componentvariables"]["var_connection_graindirection"] := {"graindirection1", "graindirection2", "graindirectionsteel"};
@@ -621,7 +637,7 @@ NODETimberGUI := module()
     Main_EC5_8 := proc(action::string)        
         description "Main calculation routine for EC5_8 calculations";
         local calculations, activesettings, structure, comments, chosenFastener, fastener, calculatedFastener, d, warnings,
-            fastenervalues, eta, usedcode, checkPassed, force, maxindex, usedcodeDescription, results;
+            fastenervalues, eta, usedcode, force, maxindex, usedcodeDescription, results;
 
         # declare local variables
         calculations := WhateverYouNeed["calculations"];	
@@ -664,11 +680,14 @@ NODETimberGUI := module()
                 # updateComponents := false
                 
             elif action = "calculation" or calculations["autocalc"] then
-                
+
                 # when running calculation of singular loadcase, global utilization values might not be correct anymore
-                SetProperty("TextArea_etamax_max", 'enabled', "false");
-                SetProperty("TextArea_loadcaseMax", 'enabled', "false");
-                SetProperty("TextArea_warningsAll", 'enabled', "false");			
+                if calculations["suppress_gui"] = false then
+                    disableTextAreaEtaMax(WhateverYouNeed);	# grey out all envelope fields, incl. per-check max
+                    SetProperty("TextArea_etamax_max", 'enabled', "false");
+                    SetProperty("TextArea_loadcaseMax", 'enabled', "false");
+                    SetProperty("TextArea_warningsAll", 'enabled', "false");
+                end if;		
             
             else
 
@@ -680,7 +699,24 @@ NODETimberGUI := module()
             # are we running in a readin mode from XMLImport, prohibit change of section in MaterialChanged
             calculations["XMLImport"] := false;
 
+            # create and fill fastenervalues from the catalogue if missing (headless runs);
+            # in the Maple window only when missing, as ReadComponentsSpecific_fastener already did it
+            InitFastenervalues(WhateverYouNeed);	# NODETimberLibrary, backlog #3
+            fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];	# the table may have been created just now
+
             checkServiceclass(WhateverYouNeed);	# Annex
+            checkCLT(WhateverYouNeed);			# Annex, backlog #30
+
+            # axially loaded? for every loadcase, before the minimum distances which depend on it (8.7.2, backlog #33)
+            if force["F_axd"] > 0 then
+                WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := true;
+                comments["axiallyLoaded"] := "axially loaded";
+            else								# assigned(comments["axiallyLoaded"]) then
+                WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := false;
+                if assigned(comments["axiallyLoaded"]) then
+                    comments["axiallyLoaded"] := evaln(comments["axiallyLoaded"])
+                end if;
+            end if;
 
             # geometry dependent routines will not be run when calculating all loadcases
             # calculating number of shearplanes, thickness, number of timber layers in connection	
@@ -721,11 +757,13 @@ NODETimberGUI := module()
             # check if calculateMinimumdistance should be run first, because min. a1 and a2 distance could be used when finding number of fasteners in row and column
 
             NODEFastenerPattern:-CalculateForcesInConnection(WhateverYouNeed);		# reads fastener definition and calculates points and forces
-            
+                        
+            # geometry-dependent steps run for a single loadcase only; "Calculate all loadcases"
+            # (and the Grasshopper bridge, which uses neutral beam lengths) keeps the values of the
+            # last single calculation - the geometry does not depend on the loadcase
             if calculations["calculatingAllLoadcases"] = false then
-                
-                NODEFastenerPattern:-PlotResults(WhateverYouNeed)
-                
+                NODEFastenerPattern:-CalculateConnectionGeometry(WhateverYouNeed);	# CORE: geometry + a-distances (backlog #6)
+                NODEFastenerPattern:-PlotResults(WhateverYouNeed, 'prebuilt' = true)	# PRESENTATION: draws the geometry built above
             end if;
                 
             if MASTERALARM(warnings) = true then
@@ -752,17 +790,6 @@ NODETimberGUI := module()
             if calculations["calculatingAllLoadcases"] = false then
                 
                 calculate_F_axR();		# EC5_83, need to calculate value also if there is no axiallyLoaded condition (calculate_F_vR)
-                if force["F_axd"] > 0 then
-                    WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := true;
-                    comments["axiallyLoaded"] := "axially loaded";
-                    
-                else								# assigned(comments["axiallyLoaded"]) then
-                    WhateverYouNeed["calculatedvalues"]["axiallyLoaded"] := false;
-                    if assigned(comments["axiallyLoaded"]) then
-                        comments["axiallyLoaded"] := evaln(comments["axiallyLoaded"])
-                    end if;
-                    
-                end if;		
             
                 if MASTERALARM(warnings) = true then
                     HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
@@ -774,7 +801,8 @@ NODETimberGUI := module()
             if calculations["calculatingAllLoadcases"] = false then
 
                 checkPredrilled();			# EC5_83
-                checkPassed := checkAnchorageLength(false, WhateverYouNeed);			# EC5_83, CheckSingleShearPlane - check if just one shearplane should be used, even if fastener openes for two
+                # anchorage length 8.3.1.2 (and the single-shearplane fallback) is checked in
+                # calculate_t; the old checkAnchorageLength was removed in bf7dfa9 (2024-09), backlog #9
 
                 if MASTERALARM(warnings) = true then
                     HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
@@ -925,6 +953,14 @@ NODETimberGUI := module()
         end if;
 
         activesettings["calculate_814_NA_DE"] := GetProperty("CheckBox_calculate_814_NA_DE", 'value');
+
+        # 6.2net: tension or compression check per member, read on every action (the combo boxes
+        # only trigger "calculation"), stored with the connection for XML and headless runs (backlog #4)
+        for dummy in WhateverYouNeed["componentvariables"]["var_connection_netsection"] do
+            if ComponentExists(cat("ComboBox_", dummy)) then
+                connection[dummy] := GetProperty(cat("ComboBox_", dummy), 'value')
+            end if;
+        end do;
 
         # calculatedvalues
         
@@ -1207,7 +1243,7 @@ NODETimberGUI := module()
 
 
     # in case of calculateAllLoadcases this routine is run partly, but at the end a full calculation with the active loadcase is run in addition
-    Main_Opening := proc()
+    Main_Opening := proc(action::string := "calculation")		# action: as Main_EC5_8 (the sheet passes it, the bridge too - backlog #26)
         description "Main calculation procedure, calculates values for each force";
         local calculations, activesettings, structure, comments, chosenFastener, fastener, calculatedFastener, warnings,
             fastenervalues, eta, usedcode, checkPassed, maxindex, usedcodeDescription, openingResult, results;
@@ -1242,6 +1278,11 @@ NODETimberGUI := module()
 
         # are we running in a readin mode from XMLImport, prohibit change of section in MaterialChanged
         calculations["XMLImport"] := false;
+        # screw values from the catalogue if missing (headless runs), as Main_EC5_8 (backlog #26)
+        if structure["opening"]["reinforcement"] = "interior" then
+            InitFastenervalues(WhateverYouNeed);
+            fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
+        end if;
 
         # checkServiceclass(WhateverYouNeed);	# Annex
 
@@ -1276,6 +1317,7 @@ NODETimberGUI := module()
         # calculating number of shearplanes, thickness, number of timber layers in connection	
 
         try
+            checkCLT(WhateverYouNeed);		# backlog #30
             checkOpeningGeometry(WhateverYouNeed);		# needed for calculatingAllLoadcases as well
             if MASTERALARM(warnings) = true then
                 return

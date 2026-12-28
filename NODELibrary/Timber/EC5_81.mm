@@ -22,6 +22,7 @@
 # EC5_814
 # EC5_814_NA_DE
 # EC5_62net
+# NetSectionMoment
 
 calculateShearplanes := proc()
 	description "Calculate number of shearplanes in connection";
@@ -157,14 +158,6 @@ calculate_t_total := proc()
 		
 	end if;
 
-	if WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"] = 1 then
-		plural := ""
-	else
-		plural := "s"
-	end if;
-	dummy := cat(WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"], " shearplane", plural, ": ",SubstituteAll(dummy, "1x", ""), " = ",convert(t_total, 'unit_free'), "mm");		# trenger ikke 1x
-	SetProperty("TextArea_ConnectionBuildup", 'value', convert(dummy, string));
-
 	for part in {"1", "2", "steel"} do
 		if part = "1" then
 			if connection["bout1"] = "false" then
@@ -177,10 +170,22 @@ calculate_t_total := proc()
 		end if;
 	end do;
 
+	# store before render (contract §2.3, backlog #7)
 	WhateverYouNeed["calculatedvalues"]["t_total"] := t_total;								# total thickness of connection without tolerance
 	WhateverYouNeed["calculatedvalues"]["layers"] := eval(numberOfLayers);					# number of timber layers in connection
 	WhateverYouNeed["calculatedvalues"]["eqnumberOfLayers"] := eval(eqnumberOfLayers);		# number of timber layers in connection
-	
+
+	if WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"] = 1 then
+		plural := ""
+	else
+		plural := "s"
+	end if;
+	dummy := cat(WhateverYouNeed["calculatedvalues"]["fastenervalues"]["shearplanes"], " shearplane", plural, ": ",SubstituteAll(dummy, "1x", ""), " = ",convert(t_total, 'unit_free'), "mm");		# trenger ikke 1x
+	WhateverYouNeed["calculatedvalues"]["connectionBuildup"] := convert(dummy, string);	# also for headless runs (NODEBridge REC|info|buildup)
+	if NODEPresentation:-GuiActive() then
+    	SetProperty("TextArea_ConnectionBuildup", 'value', convert(dummy, string));
+	end if;
+
 end proc:
 
 
@@ -203,6 +208,10 @@ calculate_F_90R := proc()
 	F_90Rk := table();
 	F_90Rd := table();	
 	F_90Rd_NA_DE := table();
+	# store before render (contract §2.3, backlog #7): tables are filled in place below
+	fastenervalues["F_90Rk"] := eval(F_90Rk);
+	fastenervalues["F_90Rd"] := eval(F_90Rd);
+	fastenervalues["F_90Rd_NA_DE"] := eval(F_90Rd_NA_DE);
 	k_r := table();		# NA DE, limtreboka page 250
 	k_s := table();
 	h_e := table();
@@ -328,7 +337,7 @@ calculate_F_90R := proc()
 			Alert(cat("8.1.4 NA DE: Beam ", part, ": a_r > h / 2"), warnings, -3);		# limtreboka p. 250, comment a_r
 		end if;
 
-		if h_e[part] / h_ < 0.2  and WhateverYouNeed["calculations"]["activesettings"]["calculate_814_NA_DE"] = "true" then
+		if h_e[part] / h_ < 0.2 - 1e-9 and WhateverYouNeed["calculations"]["activesettings"]["calculate_814_NA_DE"] = "true" then
 			if member(materialdataAll[part]["loaddurationclass"], {"Short-term", "Instantaneous"}) = false then
 				Alert("8.1.4 NA DE: h_e / h < 0,2 - only loaddurationclass Short-term or Instantaneous allowed", warnings, -3)
 			end if;
@@ -380,10 +389,6 @@ calculate_F_90R := proc()
 	#	SetProperty("TextArea_gamma_M", 'value', round2(gamma_M, 2))
 	# end if;
 
-	fastenervalues["F_90Rk"] := eval(F_90Rk);
-	fastenervalues["F_90Rd"] := eval(F_90Rd);
-	fastenervalues["F_90Rd_NA_DE"] := eval(F_90Rd_NA_DE);
-
 	return h_e, a_r
 	
 end proc:
@@ -398,10 +403,59 @@ end proc:
 
 
 # checking capacity of forces in grain direction
+EC5_812_render := proc(crit)
+	description "8.1.2: write the values of the critical fastener to the sheet (PRESENTATION)";
+	local ind, dummy, i;
+
+	if not NODEPresentation:-GuiActive() or not type(crit, table) then
+		return NULL
+	end if;
+
+	# reset
+	for ind in {"a", "b", "c", "d", "e", "f", "g", "h", "j", "k", "l", "m"} do
+		dummy := cat("MathContainer_F_vRk", ind);
+		SetProperty(dummy, 'value', 0);
+	end do;
+
+	# write out values
+	# https://www.mapleprimes.com/questions/232543-Tables-And-Indexing?sq=232543
+	# https://www.mapleprimes.com/questions/234098-Loop-Over-Table
+	for ind in indices(crit["F_vRk_ind"], 'nolist') do
+		dummy := cat("MathContainer_F_vRk", ind);
+		SetProperty(dummy, 'value', round2(convert(crit["F_vRk_ind"][ind], 'units', 'kN'), 1));
+	end do;
+
+	SetProperty("MathContainer_alpha_rope", 'value', crit["alpha_rope"]);
+	SetProperty("MathContainer_F_vRk", 'value', round2(convert(crit["F_vRk"], 'units', 'kN'), 1));		# including shearplanes
+	SetProperty("MathContainer_F_vRd", 'value', round2(convert(crit["F_vRd"], 'units', 'kN'), 1));
+	SetProperty("MathContainer_F_vefRd", 'value', round2(convert(crit["F_vefRd"], 'units', 'kN'), 1));
+	SetProperty("TextArea_FvRk_critNode", 'value', crit["fastener"]);
+
+	for i in {"1", "2"} do
+		
+		if assigned(crit["k_n_efa"][i]) then
+			SetProperty(cat("TextArea_k_n_efa", i), 'value', round2(crit["k_n_efa"][i], 2));
+		end if;
+
+		dummy := cat("MathContainer_f_h0k", i);
+		if ComponentExists(dummy) then
+			SetProperty(dummy, 'value', round2(crit["f_h0k"][i], 1))
+		end if;	
+
+		dummy := cat("MathContainer_f_hk", i);
+		if ComponentExists(dummy) then
+			SetProperty(dummy, 'value', round2(crit["f_hk"][i], 1))
+		end if;	
+		
+	end do;
+	return NULL
+end proc:
+
+
 EC5_812 := proc()
 	description "8.1.2 Multiple fastener connections";
 	local usedcode, comments, ForcesInConnection, part, alphaForce, alphaBeam, alpha, warnings, structure, k_n_ef0, F_vefRd, fastener, eta_n_ef, eta, etamax, 
-		F_vEd, ind, val, dummy, fastenervalues, i, k_n_efa, firstrun_FvR, firstrun_ShearConnector, ShearConnector;
+		F_vEd, ind, val, dummy, fastenervalues, i, k_n_efa, firstrun_FvR, firstrun_ShearConnector, ShearConnector, crit;
 
 	warnings := WhateverYouNeed["warnings"];
 	structure := WhateverYouNeed["calculations"]["structure"];	
@@ -511,43 +565,18 @@ EC5_812 := proc()
 
 					etamax := eta;
 
-					# reset					
-					for ind in {"a", "b", "c", "d", "e", "f", "g", "h", "j", "k", "l", "m"} do
-						dummy := cat("MathContainer_F_vRk", ind);
-						SetProperty(dummy, 'value', 0);
-					end do;
-
-					# write out values
-					# https://www.mapleprimes.com/questions/232543-Tables-And-Indexing?sq=232543
-					# https://www.mapleprimes.com/questions/234098-Loop-Over-Table
-					for ind in indices(fastenervalues["F_vRk_ind"], 'nolist') do
-						dummy := cat("MathContainer_F_vRk", ind);
-						SetProperty(dummy, 'value', round2(convert(fastenervalues["F_vRk_ind"][ind], 'units', 'kN'), 1));
-					end do;
-
-					SetProperty("MathContainer_alpha_rope", 'value', fastenervalues["alpha_rope"]);
-					SetProperty("MathContainer_F_vRk", 'value', round2(convert(fastenervalues["F_vRk"] + fastenervalues["F_vRk_89_810"], 'units', 'kN'), 1));		# including shearplanes
-					SetProperty("MathContainer_F_vRd", 'value', round2(convert(fastenervalues["F_vRd"] + fastenervalues["F_vRd_89_810"], 'units', 'kN'), 1));
-					SetProperty("MathContainer_F_vefRd", 'value', round2(convert(F_vefRd[part], 'units', 'kN'), 1));
-					SetProperty("TextArea_FvRk_critNode", 'value', fastener);
-
-					for i in {"1", "2"} do
-						
-						if assigned(k_n_efa[i]) then
-							SetProperty(cat("TextArea_k_n_efa", i), 'value', round2(k_n_efa[i], 2));
-						end if;
-
-						dummy := cat("MathContainer_f_h0k", i);
-						if ComponentExists(dummy) then
-							SetProperty(dummy, 'value', round2(WhateverYouNeed["calculatedvalues"]["f_h0k"][i], 1))
-						end if;	
-
-						dummy := cat("MathContainer_f_hk", i);
-						if ComponentExists(dummy) then
-							SetProperty(dummy, 'value', round2(fastenervalues["f_hk"][i], 1))
-						end if;	
-						
-					end do;
+					# store the values of the critical fastener (CORE); rendered after the loops
+					crit := table([
+						"F_vRk_ind" = copy(fastenervalues["F_vRk_ind"]),
+						"alpha_rope" = fastenervalues["alpha_rope"],
+						"F_vRk" = fastenervalues["F_vRk"] + fastenervalues["F_vRk_89_810"],		# including shearplanes
+						"F_vRd" = fastenervalues["F_vRd"] + fastenervalues["F_vRd_89_810"],
+						"F_vefRd" = F_vefRd[part],
+						"fastener" = fastener,
+						"k_n_efa" = copy(k_n_efa),
+						"f_h0k" = copy(WhateverYouNeed["calculatedvalues"]["f_h0k"]),
+						"f_hk" = copy(fastenervalues["f_hk"])
+					]);
 
 				end if;
 				
@@ -556,6 +585,12 @@ EC5_812 := proc()
 		end do;		
 
 	end do;	
+
+	# store first (law 2.3), then render
+	if type(crit, table) then
+		WhateverYouNeed["results"]["EC5_812_critical"] := eval(crit)
+	end if;
+	EC5_812_render(crit);
 
 	if ComponentExists("TextArea_eta812_active") then
 		if etamax > 1 then 
@@ -780,7 +815,7 @@ EC5_814_NA_DE := proc(h_e::table, a_r::table)
 			F_vEd := evalf(F_Ed * sin(alpha));	# force normal to graindirection
 			F_90Rd_NA_DE := WhateverYouNeed["calculatedvalues"]["fastenervalues"]["F_90Rd_NA_DE"][part];
 			
-			if h_e[part] / h > 0.7 then		# not necessary to check
+			if h_e[part] / h > 0.7 + 1e-9 then		# not necessary to check; tolerance: h_e is a hardware float, 140/200 would count as > 0.7 (backlog #27)
 
 				eta[cat("814_NA_DE", part)] := 0;
 
@@ -818,7 +853,8 @@ EC5_62net := proc()
 	local structure, sectiondataAll, d, bout1, Anet, part, eqnumberOfLayers, numberOfBolts, alphaBeam, activeloadcase, F_hd, F_vd, F_Ed, F_xEd, alphaForce,
 		alpha, eta, f_t0d, usedcode, comments, fastener, intPointL, intPointR, fastenerPointlist, b, h, distance, yi, ind, I_d, I_d_part, Inet, FastenerGroup,
 		eta_F, eta_M, M_yd1, f_c0d, kh, sigma_t0d, sigma_c0d, sigma_md, f_md, connection, tolerance, i,
-		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes;
+		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes, checkvalue, tolerance_timber,
+		M_net;
 
 	structure := WhateverYouNeed["calculations"]["structure"];
 	fastener := structure["fastener"];
@@ -837,7 +873,14 @@ EC5_62net := proc()
 	if WhateverYouNeed["calculatedvalues"]["fastenervalues"]["detailinformation"] = "Self-drilling dowel" then
 		tolerance := 0
 	else
-		tolerance := 1 * Unit('mm');	# 10.4.3(1)
+		tolerance := 1 * Unit('mm');	# 10.4.3(1), bolt holes in timber; also used for holes in steel plates
+	end if;
+
+	# 10.4.4(2): dowel holes in timber are not larger than the dowel, so no tolerance in the timber net section (backlog #23)
+	if fastenervalues["calculatedFastener"] = "Dowel" then
+		tolerance_timber := 0
+	else
+		tolerance_timber := tolerance
 	end if;
 
 	bout1 := connection["bout1"];	
@@ -851,6 +894,7 @@ EC5_62net := proc()
 	F_Ed := sqrt(F_vd ^ 2 + F_hd ^ 2);
 
 	Anet := table();
+	WhateverYouNeed["calculatedvalues"]["Anet"] := Anet;		# store before render (contract §2.3, backlog #7): filled in place
 	eta := table();
 	eqnumberOfLayers := WhateverYouNeed["calculatedvalues"]["eqnumberOfLayers"];
 
@@ -876,7 +920,7 @@ EC5_62net := proc()
 			end if;
 
 			# Fastener
-			A_fastener := eqnumberOfLayers[part] * (d + tolerance) * (sectiondataAll[part]["b"] - he) * numberOfBolts;
+			A_fastener := eqnumberOfLayers[part] * (d + tolerance_timber) * (sectiondataAll[part]["b"] - he) * numberOfBolts;
 			
 			# net section area
 			Anet[part] := eqnumberOfLayers[part] * sectiondataAll[part]["A"] - A_shearconnector - A_fastener;
@@ -949,6 +993,7 @@ EC5_62net := proc()
 
 	# calculate Inet
 	Inet := table();
+	WhateverYouNeed["calculatedvalues"]["Inet"] := Inet;		# store before render (contract §2.3, backlog #7): filled in place
 	for part in {"1", "2"} do
 		
 		if structure["connection"][cat("connection", part)] = "Timber" then
@@ -967,10 +1012,9 @@ EC5_62net := proc()
 		
 	end do;
 
-	WhateverYouNeed["calculatedvalues"]["Anet"] := Anet;
-	WhateverYouNeed["calculatedvalues"]["Inet"] := Inet;
-
 	# eta
+	M_net := table();
+	WhateverYouNeed["calculatedvalues"]["M_net"] := M_net;		# store before render (contract �2.3, backlog #7): filled in place
 	for i in {"1", "2"} do
 		
 		if structure["connection"][cat("connection", i)] = "Timber" then
@@ -986,7 +1030,8 @@ EC5_62net := proc()
 		alpha := alphaForce - alphaBeam;
 
 		F_xEd := evalf(F_Ed * cos(alpha));							# force in graindirection
-		M_yd1 := FastenerGroup["ForcesInCenterofFastener"][3];
+		M_yd1 := NetSectionMoment(part, alphaBeam);					# moment at the outer fastener column (backlog #25)
+		M_net[part] := M_yd1;
 		h := sectiondataAll[part]["h"];
 			
 		if ComponentExists(cat("MathContainer_F_xEd", part)) then
@@ -995,7 +1040,18 @@ EC5_62net := proc()
 
 		if structure["connection"][cat("connection", part)] = "Timber" then
 
-			if GetProperty(cat("ComboBox_Anet_pargrain", part), value) = "f t,0,d" then
+			# tension or compression check: stored with the connection (sheet, XML, bridge - backlog #4)
+			checkvalue := structure["connection"][cat("Anet_pargrain", part)];
+			if not member(checkvalue, {"f t,0,d", "f c,0,d"}) then
+				if ComponentExists(cat("ComboBox_Anet_pargrain", part)) then
+					checkvalue := GetProperty(cat("ComboBox_Anet_pargrain", part), value)
+				else
+					checkvalue := "f t,0,d";    # default = sheet's first combo item; say so
+					Alert(cat("6.2net member ", part, ": tension or compression not defined, tension (f t,0,d) assumed"), WhateverYouNeed["warnings"], -2)
+				end if;
+			end if;
+
+			if checkvalue = "f t,0,d" then
 				f_t0d := WhateverYouNeed["materialdataAll"][part]["f_t0d"];					# section considered to be in tension
 				sigma_t0d := F_xEd / Anet[part];				
 				
@@ -1047,6 +1103,58 @@ EC5_62net := proc()
 end proc:
 
 
+# backlog #25: moment in the net section of a member at its critical fastener column.
+# The member's free end is the end nearest to the fasteners; the member continues at its other end, so its critical net section
+# lies at the outermost fastener column towards the continuation. There all fastener forces of the member are on one side,
+# and the moment is the moment of the connection forces about that section: M = M_CG + (CG - P) x F.
+# If both ends are equally far from the fasteners, or the member lengths are unknown, the larger moment of both outer columns is used.
+NetSectionMoment := proc(part::string, alphaBeam)
+	description "Moment at the critical net section of a member (outermost fastener column towards the continuing member)";
+	local FastenerGroup, connection, CG, F_x, F_y, M_CG, ux, uy, s, s_min, s_max, lengthleft, lengthright, s_O, d_left, d_right, M_at, candidates;
+
+	FastenerGroup := WhateverYouNeed["results"]["FastenerGroup"];
+	connection := WhateverYouNeed["calculations"]["structure"]["connection"];
+	CG := FastenerGroup["CenterOfFasteners"];
+	F_x := FastenerGroup["ForcesInCenterofFastener"][1];
+	F_y := FastenerGroup["ForcesInCenterofFastener"][2];
+	M_CG := FastenerGroup["ForcesInCenterofFastener"][3];
+
+	ux := evalf(cos(alphaBeam));
+	uy := evalf(sin(alphaBeam));
+
+	# fastener positions along the grain of the member in mm (unit-free), measured from the centre of the fastener group
+	s := map(F -> evalf(convert(convert((F[1] - CG[1]) * ux + (F[2] - CG[2]) * uy, 'units', 'mm'), 'unit_free')), FastenerGroup["Fasteners"]);
+	s_min := min(op(s));
+	s_max := max(op(s));
+
+	# moment about the section point P = CG + e * u
+	M_at := e -> convert(evalf(M_CG - e * Unit('mm') * (ux * F_y - uy * F_x)), 'units', 'kN*m');
+
+	lengthleft := connection[cat("lengthleft", part)];
+	lengthright := connection[cat("lengthright", part)];
+	candidates := [s_min, s_max];
+
+	if type(lengthleft, {'with_unit', 'numeric'}) and type(lengthright, {'with_unit', 'numeric'}) then
+		if type(lengthleft, 'with_unit') then lengthleft := convert(convert(lengthleft, 'units', 'mm'), 'unit_free') end if;		# a plain number is taken as mm
+		if type(lengthright, 'with_unit') then lengthright := convert(convert(lengthright, 'units', 'mm'), 'unit_free') end if;
+		lengthleft := evalf(lengthleft);
+		lengthright := evalf(lengthright);
+		s_O := evalf(convert(convert((0 - CG[1]) * ux + (0 - CG[2]) * uy, 'units', 'mm'), 'unit_free'));	# member ends are measured from the origin
+		d_left := s_min - (s_O - lengthleft);			# end distance at the left end
+		d_right := (s_O + lengthright) - s_max;			# end distance at the right end
+		if abs(d_left - d_right) >= 1 then
+			if d_left < d_right then
+				candidates := [s_max]							# free end left, member continues to the right
+			else
+				candidates := [s_min]							# free end right, member continues to the left
+			end if
+		end if
+	end if;
+
+	return sort(map(M_at, candidates), (a, b) -> abs(a) >= abs(b))[1];
+end proc:
+
+
 # this one should be moved into the steel library
 BoltandSteelCapacity := proc()
 	description "Bolt Shear capacity acc. NS-EN 1993-1-8:2005+NA:2009, table 3.4";
@@ -1067,7 +1175,7 @@ BoltandSteelCapacity := proc()
 	structure := WhateverYouNeed["calculations"]["structure"];	
 	fastenervalues := calculatedvalues["fastenervalues"];	
 	d := structure["fastener"]["fastener_d"];
-	gamma_M2 := 1.25; 		# NS-EN 1993-1-8:2005+NA:2009
+	gamma_M2 := NODESteelAnnex:-Value("EN 1993-1-8", "gamma_M2", "Bolts", WhateverYouNeed); 		# NS-EN 1993-1-8:2005+NA:2009
 
 	maxFindex := WhateverYouNeed["results"]["FastenerGroup"]["maxFindex"];
 	ForcesInConnection := WhateverYouNeed["results"]["FastenerGroup"]["ForcesInConnection"];

@@ -77,11 +77,6 @@ calculate_f_hk := proc(part::string, alpha)
 	
 	if calculatedFastener = "Nail" then
 		
-		dummy := cat("MathContainer_f_hk", part);
-		if ComponentExists(dummy) then
-			SetProperty(dummy, 'value', round2(f_h0k, 1))
-		end if;
-
 		f_hk := f_h0k;
 	else
 
@@ -95,7 +90,15 @@ calculate_f_hk := proc(part::string, alpha)
 			
 	end if;
 
-	fastenervalues["f_hk"][part] := f_hk;
+	fastenervalues["f_hk"][part] := f_hk;		# store before render (contract §2.3, backlog #7)
+
+	if calculatedFastener = "Nail" then
+		dummy := cat("MathContainer_f_hk", part);
+		if ComponentExists(dummy) then
+			SetProperty(dummy, 'value', round2(f_h0k, 1))
+		end if;
+	end if;
+
 	return f_hk;
 
 end proc:

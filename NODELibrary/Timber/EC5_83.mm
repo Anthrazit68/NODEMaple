@@ -158,7 +158,10 @@ calculate_t := proc()
 				end if;
 				return
 			else
-				Alert("Fastener too long", warnings, -2);
+				# only dowels should end flush; a bolt has to be longer than the connection (washers, nut) (backlog #28)
+				if chosenFastener = "Dowel" and evalf(ls * sin(alphaScrew) - t_total) > 0.1 * Unit('mm') then
+					Alert("Fastener too long", warnings, -2);
+				end if;
 				ls := t_total			# probably need to limit length to section depth
 			end if;
 
@@ -419,7 +422,7 @@ calculate_t := proc()
 
 				if evalf(ls * sin(alphaScrew)) > t["2"] + t["steel"] then
 
-					Alert(cat(chosenFastener, " too long", warnings, 5));
+					Alert(cat(chosenFastener, " too long"), warnings, 5);
 					return
 
 				elif (chosenFastener = "Nail" and nailSurface = "smooth" and t_pen < 8 * d) or t_pen < 6 * d then		# 8.3.1.2				
@@ -523,19 +526,20 @@ calculate_t := proc()
 
 	end do;
 	
-	WriteValueToComponent("t1", round(t["1"]), {"nocheck"});
-	WriteValueToComponent("t2", round(t["2"]), {"nocheck"});
-	WriteValueToComponent("t_eff1", round(t_eff["1"]), {"nocheck"});
-	WriteValueToComponent("t_eff2", round(t_eff["2"]), {"nocheck"});
-	WriteValueToComponent("t_pen", round(t_pen), {"nocheck"});
-	WriteValueToComponent("shearplanes", fastenervalues["shearplanes"], {"nocheck"});
-
+	# store results BEFORE writing to the GUI (Architecture Contract section 2.3, backlog #3)
 	fastenervalues["t"] := eval(t);
 	fastenervalues["t_eff"] := eval(t_eff);
 	fastenervalues["t_ef_814_NA_DE"] := t_ef_814_NA_DE;
 	fastenervalues["t_pen"] := t_pen;
 	fastenervalues["n_tip"] := n_tip;
 	fastenervalues["n_head"] := n_head;
+
+	WriteValueToComponent("t1", round(t["1"]), {"nocheck"});
+	WriteValueToComponent("t2", round(t["2"]), {"nocheck"});
+	WriteValueToComponent("t_eff1", round(t_eff["1"]), {"nocheck"});
+	WriteValueToComponent("t_eff2", round(t_eff["2"]), {"nocheck"});
+	WriteValueToComponent("t_pen", round(t_pen), {"nocheck"});
+	WriteValueToComponent("shearplanes", fastenervalues["shearplanes"], {"nocheck"});
 
 end proc:
 
@@ -550,7 +554,7 @@ calculate_F_axR := proc()
 	local fastener, structure, materialdataAll, sectiondataAll, warnings, comments, fastenervalues, numberOfFasteners, k_ef;
 
 	# define local variables
-	gamma_M := NODETimberEN1995:-gamma_M("Connections"); 		# NS-EN 1995, NA.2.4.1
+	gamma_M := NODETimberEN1995:-gamma_M("Connections", WhateverYouNeed); 		# NS-EN 1995, NA.2.4.1
 	structure := WhateverYouNeed["calculations"]["structure"];
 	materialdataAll := WhateverYouNeed["materialdataAll"];	
 	sectiondataAll := WhateverYouNeed["sectiondataAll"];
@@ -755,6 +759,11 @@ calculate_F_axR := proc()
 		R_axk_n_head := 0;
 		k_ef := 1;		# reduction factor for connection
 
+		# the axial capacity of a bolt comes from its washer: without one
+		# washer_N_axk is unassigned and the unit conversion below fails
+		if not assigned(fastenervalues["washer_N_axk"]) then
+			error "a bolt needs a washer (washerProducer / washerProduct): its axial capacity comes from the washer";
+		end if;
 		R_headk := washer_N_axk * k_rho[n_head];
 		F_axRk := evalf(min(f_tensk, R_headk))
 		
@@ -765,6 +774,39 @@ calculate_F_axR := proc()
 	R_axk_n_head := convert(R_axk_n_head, 'units', 'kN');
 	F_axRk := convert(F_axRk, 'units', 'kN');
 
+	# calculate F_axRd	
+	k_mod := 0;
+
+	if connection["connection1"] = "Timber" then		
+		k_mod := materialdataAll["1"]["k_mod"]
+	end if;
+
+	if connection["connection2"] = "Timber" then
+		if k_mod = 0 or k_mod > materialdataAll["2"]["k_mod"] then			
+			k_mod := materialdataAll["2"]["k_mod"]		
+		end if;
+	end if;
+	
+	# F_axRd is for single shearplane, one fastener
+	F_axRd := evalf(F_axRk * k_mod / gamma_M);
+
+	if WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" then
+		numberOfFasteners := fastener["numberOfFasteners"]		# defined by user
+	else
+		numberOfFasteners := numelems(WhateverYouNeed["results"]["FastenerGroup"]["Fasteners"]);
+	end if;
+
+	F_axRd_fastener := F_axRd * (numberOfFasteners ^ k_ef / numberOfFasteners);
+
+	# store results BEFORE writing to the GUI (Architecture Contract section 2.3, backlog #3)
+	fastenervalues["R_headk"] := R_headk;
+	fastenervalues["R_axk"] := R_axk;
+	fastenervalues["R_axk_n_head"] := R_axk_n_head;
+	fastenervalues["F_axRk"] := F_axRk;
+	fastenervalues["F_axRd"] := F_axRd;
+	fastenervalues["F_axRd_fastener"] := F_axRd_fastener;
+
+	# write to GUI (no-op headless, see NODEPresentation:-WriteValueToComponent)
 	WriteValueToComponent("R_axk1", 0, {"nocheck"});
 	WriteValueToComponent("R_axk2", 0, {"nocheck"});
 	WriteValueToComponent("R_headk1", 0, {"nocheck"});
@@ -784,39 +826,9 @@ calculate_F_axR := proc()
 	
 	WriteValueToComponent("F_axRk", round2(F_axRk, 1), {"nocheck"});
 
-	# calculate F_axRd	
-	k_mod := 0;
-
-	if connection["connection1"] = "Timber" then		
-		k_mod := materialdataAll["1"]["k_mod"]
-	end if;
-
-	if connection["connection2"] = "Timber" then
-		if k_mod = 0 or k_mod > materialdataAll["2"]["k_mod"] then			
-			k_mod := materialdataAll["2"]["k_mod"]		
-		end if;
-	end if;
-	
-	# F_axRd is for single shearplane, one fastener
-	F_axRd := evalf(F_axRk * k_mod / gamma_M);
 	WriteValueToComponent("F_axRd", round2(F_axRd, 1), {"nocheck"});
-
-	if WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" then
-		numberOfFasteners := fastener["numberOfFasteners"]		# defined by user
-	else
-		numberOfFasteners := numelems(WhateverYouNeed["results"]["FastenerGroup"]["Fasteners"]);
-	end if;
-
-	F_axRd_fastener := F_axRd * (numberOfFasteners ^ k_ef / numberOfFasteners);
 	WriteValueToComponent("F_axRd_fastener", round2(F_axRd_fastener, 1), {"nocheck"});
 	WriteValueToComponent("gamma_M", round2(gamma_M, 2), {"nocheck"});
-	
-	fastenervalues["R_headk"] := R_headk;
-	fastenervalues["R_axk"] := R_axk;
-	fastenervalues["R_axk_n_head"] := R_axk_n_head;
-	fastenervalues["F_axRk"] := F_axRk;
-	fastenervalues["F_axRd"] := F_axRd;
-	fastenervalues["F_axRd_fastener"] := F_axRd_fastener;
 
 end proc:
 
@@ -919,10 +931,14 @@ GetFastenervalues := proc()
 
 		if assigned(fastener["boltgrade"]) then			# boltgrade is just assigned if chosen bolttype opens up for this, otherwise undefined
 			boltgrade := fastener["boltgrade"];		# "4.6", "8.8"
-			f_uk := NODEBolts:-f_ub[boltgrade];
+			f_uk := NODESteelbolts:-f_ub[boltgrade];
 			fastenervalues["f_uk"] := f_uk			# [N/mm^2]
 		else
 			f_uk := fastenervalues["f_uk"];			# [N/mm^2]
+			# ISO 4014 bolts have no strength in the fastener database: it comes from the bolt grade
+			if fastener["chosenFastener"] = "Bolt" and evalb(convert(f_uk, 'unit_free') = 0) then
+				error "the %1 bolt needs a bolt grade (boltgrade, e.g. \"8.8\"): the fastener database holds no strength for it", fastener["fastenerProducer"];
+			end if;
 #		else
 #			f_uk := 0;
 #			Alert("GetFastenervalues: fastener f_uk not defined", warnings, 3)
@@ -956,7 +972,7 @@ GetFastenervalues := proc()
 	if fastenervalues["f_tensk"] = 0 then
 
 		if assigned(fastener["boltgrade"]) then			# boltgrade is just assigned if chosen bolttype opens up for this, otherwise undefined
-			f_tensk := NODEBolts:-F_tRk(cat("M", round(d_)), fastener["boltgrade"]);		# "M12", "5.6"
+			f_tensk := NODESteelbolts:-F_tRk(cat("M", round(d_)), fastener["boltgrade"]);		# "M12", "5.6"
 		else			
 			f_tensk := 0;			
 		end if;

@@ -27,7 +27,7 @@ CheckLoadExcentricity := proc(WhateverYouNeed::table)
 	loadcenter_x := WhateverYouNeed["calculations"]["loadcases"][activeloadcase]["loadcenter_x"];
 	warnings := WhateverYouNeed["warnings"];
 	
-	if type(loadcenter_x, 'with_unit') = false or evalf(abs(loadcenter_x) - opening_a / 2) > tolerance  then
+	if type(loadcenter_x, 'with_unit') = false or evalf(abs(abs(loadcenter_x) - opening_a / 2)) > tolerance  then
 	
 		Alert(cat("loadcase ", activeloadcase, ": load excentricity wrong, calculating new value"), warnings, 1);
 		SetLoadExcentricity(WhateverYouNeed, false);
@@ -78,6 +78,8 @@ ReadComponentsSpecific_connection := proc(WhateverYouNeed::table, connection::ta
 #				connection[dummy] := GetProperty(cat("CheckBox_", dummy), 'value')
 		if GetProperty(cat("ComboBox_", dummy), 'enabled') = "true" then
 			connection[dummy] := GetProperty(cat("ComboBox_", dummy), 'value')
+		else
+			connection[dummy] := "false"		# disabled (member is steel, no steel member): no stale value (#15)
 		end if;
 	end do;
 
@@ -100,12 +102,94 @@ ReadComponentsSpecific_connection := proc(WhateverYouNeed::table, connection::ta
 end proc:
 
 
-ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
-	description "Subroutine for ReadeComponentsSpecific, EC5_8, fasteners";
+# LookupFastenervalues: CORE (Architecture Contract section 2.1, backlog #3).
+# All catalogue values of the chosen fastener and shear connectors, taken only
+# from the fastener table (structure["fastener"]). No GUI access, so it runs in
+# the Maple window, in cmaple and from Grasshopper alike. Called by the GUI reader
+# ReadComponentsSpecific_fastener and by InitFastenervalues (headless path).
+LookupFastenervalues := proc(fastener::table, fastenervalues::table)
+	description "Catalogue values of the chosen fastener and shear connectors (CORE)";
 	local d_, ls_;
 	# no unit check possible, as we do not have access to WhateverYouNeed, assumed ok (checked everywhere else)
 	d_ := convert(fastener["fastener_d"], 'unit_free');		# [mm]
 	ls_ := convert(fastener["fastener_ls"], 'unit_free');	# [mm]
+
+	fastenervalues["detailinformation"] := NODETimberFasteners:-detailinformation[fastener["fastenerProducer"], fastener["fastenerProduct"]][1];
+	fastenervalues["serviceclass"] := NODETimberFasteners:-serviceclass[fastener["fastenerProducer"], fastener["fastenerProduct"]][1];
+	fastenervalues["M_yRk"] := eval(NODETimberFasteners:-M_yRk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
+	fastenervalues["f_axk"] := eval(NODETimberFasteners:-f_axk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
+	fastenervalues["f_headk"] := eval(NODETimberFasteners:-f_headk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
+	fastenervalues["f_tensk"] := eval(NODETimberFasteners:-f_tensk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
+	fastenervalues["l1"] := eval(NODETimberFasteners:-l1[fastener["fastenerProducer"], fastener["fastenerProduct"], d_, ls_][1]);
+	fastenervalues["l2"] := eval(NODETimberFasteners:-l2[fastener["fastenerProducer"], fastener["fastenerProduct"], d_, ls_][1]);
+	fastenervalues["f_uk"] := eval(NODETimberFasteners:-f_uk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_, ls_][1]);
+	fastenervalues["b_max"] := eval(NODETimberFasteners:-b_max[fastener["fastenerProducer"], fastener["fastenerProduct"], d_, ls_][1]);
+
+	if assigned(fastener["washerProducer"]) and fastener["washerProducer"] <> "false" then
+		fastenervalues["washerInfo"] := NODETimberFastenersWashers:-detailinformation[d_, fastener["washerProducer"], fastener["washerProduct"]][1];
+		fastenervalues["washer_dint"] := eval(NODETimberFastenersWashers:-dint[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
+		fastenervalues["washer_dext"] := eval(NODETimberFastenersWashers:-dext[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
+		fastenervalues["washer_s"] := eval(NODETimberFastenersWashers:-s[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
+		fastenervalues["washer_A_ef"] := eval(NODETimberFastenersWashers:-A_ef(d_, fastener["washerProducer"], fastener["washerProduct"]));
+		fastenervalues["washer_N_axk"] := eval(NODETimberFastenersWashers:-N_axk(d_, fastener["washerProducer"], fastener["washerProduct"]));
+	end if;
+
+	if assigned(fastener["ShearConnector"]) then
+		if fastener["ShearConnector"] = "Sharp Metal" then
+			fastenervalues["SharpMetal_f_v0k"] := eval(NODETimberFastenersSharpMetal:-f_v0k["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
+			fastenervalues["SharpMetal_f_v90k"] := eval(NODETimberFastenersSharpMetal:-f_v90k["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
+			fastenervalues["SharpMetal_f_vEGk"] := eval(NODETimberFastenersSharpMetal:-f_vEGk["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
+
+			fastenervalues["SharpMetal_k_ser0k"] := eval(NODETimberFastenersSharpMetal:-k_ser0k["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
+			fastenervalues["SharpMetal_k_ser90k"] := eval(NODETimberFastenersSharpMetal:-k_ser90k["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
+			fastenervalues["SharpMetal_k_serEGk"] := eval(NODETimberFastenersSharpMetal:-k_serEGk["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
+		end if;
+		if fastener["ShearConnector"] = "Split ring" then
+			fastenervalues["SplitRingt"] := NODETimberSplitRing:-t[fastener["SplitRingtype"], round(convert(fastener["SplitRingdc"], 'unit_free'))][1];		# inner circle;
+			fastenervalues["SplitRinghc"] := NODETimberSplitRing:-hc[fastener["SplitRingtype"], round(convert(fastener["SplitRingdc"], 'unit_free'))][1];		# inner circle;
+		end if;
+		if fastener["ShearConnector"] = "Toothed-plate" then
+			fastenervalues["ToothedPlated1"] := NODETimberToothedPlateConnectors:-d1[fastener["ToothedPlatesides"], fastener["ToothedPlatetype"], round(convert(fastener["ToothedPlatedc"], 'unit_free'))][1];		# inner circle;
+			fastenervalues["ToothedPlatehc"] := NODETimberToothedPlateConnectors:-hc[fastener["ToothedPlatesides"], fastener["ToothedPlatetype"], round(convert(fastener["ToothedPlatedc"], 'unit_free'))][1];		# height of teeth;
+		end if;
+	end if;
+end proc:
+
+
+# InitFastenervalues: CORE. Makes sure WhateverYouNeed["calculatedvalues"]["fastenervalues"]
+# exists and holds the catalogue values. In the Maple window the GUI reader has
+# already done this, so it changes nothing there; headless (cmaple, Grasshopper)
+# it creates and fills the table. Without it, every value stored into
+# fastenervalues was silently lost headless (EC5-8 probe, 2026-12-13).
+InitFastenervalues := proc(WhateverYouNeed::table)
+	description "Create and fill fastenervalues if missing (CORE, headless-safe)";
+	local fastenervalues, fastener, k;
+	fastener := WhateverYouNeed["calculations"]["structure"]["fastener"];
+	if not type(fastener, table) then
+		Alert("InitFastenervalues: no fastener definition (structure[\"fastener\"])", WhateverYouNeed["warnings"], 5);
+		return NULL
+	end if;
+	for k in ["fastenerProducer", "fastenerProduct", "fastener_d", "fastener_ls"] do
+		if not assigned(fastener[k]) then
+			Alert(cat("InitFastenervalues: fastener definition lacks ", k), WhateverYouNeed["warnings"], 5);
+			return NULL
+		end if
+	end do;
+	if not assigned(WhateverYouNeed["calculatedvalues"]["fastenervalues"]) then
+		WhateverYouNeed["calculatedvalues"]["fastenervalues"] := table()
+	end if;
+	fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
+	# with a GUI, ReadComponentsSpecific_fastener has just looked them up; without one,
+	# always refresh, as the fastener may have changed since the last run (bridge sessions)
+	if not NODEPresentation:-GuiActive() or not assigned(fastenervalues["detailinformation"]) then
+		LookupFastenervalues(fastener, fastenervalues)
+	end if;
+	return NULL
+end proc:
+
+
+ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
+	description "Subroutine for ReadeComponentsSpecific, EC5_8, fasteners: reads the GUI into fastener (PRESENTATION side)";
 
 	if ComponentExists("TextArea_numberOfFasteners") then
 		fastener["numberOfFasteners"] := parse(GetProperty("TextArea_numberOfFasteners", 'value'))
@@ -124,43 +208,26 @@ ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
 
 	fastener["fastenerProducer"] := GetProperty("ComboBox_fastenerProducer", 'value');
 	fastener["fastenerProduct"] := GetProperty("ComboBox_fastenerProduct", 'value');	
-	fastenervalues["detailinformation"] := NODETimberFasteners:-detailinformation[fastener["fastenerProducer"], fastener["fastenerProduct"]][1];
-	fastenervalues["serviceclass"] := NODETimberFasteners:-serviceclass[fastener["fastenerProducer"], fastener["fastenerProduct"]][1];
 	fastener["fastener_d"] := parse(GetProperty("TextArea_fastener_d", 'value')) * Unit('mm');
 	fastener["fastener_ls"] := parse(GetProperty("TextArea_fastener_ls", 'value')) * Unit('mm');
-	fastener["fastener_dh"] := parse(GetProperty("TextArea_fastener_dh", 'value')) * Unit('mm');
+	# head diameter: disabled for dowels (no head); a value left in the field
+	# from an earlier fastener must not reach the calculation or the XML (#15)
+	if GetProperty("TextArea_fastener_dh", 'enabled') = "true" then
+		fastener["fastener_dh"] := parse(GetProperty("TextArea_fastener_dh", 'value')) * Unit('mm');
+	else
+		fastener["fastener_dh"] := "false"
+	end if;
 	if GetProperty("ComboBox_boltgrade", enabled) = "true" then
 		fastener["boltgrade"] := GetProperty("ComboBox_boltgrade", 'value');
 	else
 		fastener["boltgrade"] := evaln(fastener["boltgrade"])
 	end if;
 
-	fastenervalues["M_yRk"] := eval(NODETimberFasteners:-M_yRk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
-	fastenervalues["f_axk"] := eval(NODETimberFasteners:-f_axk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
-	fastenervalues["f_headk"] := eval(NODETimberFasteners:-f_headk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
-	fastenervalues["f_tensk"] := eval(NODETimberFasteners:-f_tensk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
-	fastenervalues["l1"] := eval(NODETimberFasteners:-l1[fastener["fastenerProducer"], fastener["fastenerProduct"], d_, ls_][1]);
-	fastenervalues["l2"] := eval(NODETimberFasteners:-l2[fastener["fastenerProducer"], fastener["fastenerProduct"], d_, ls_][1]);
-	fastenervalues["f_uk"] := eval(NODETimberFasteners:-f_uk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_, ls_][1]);
-	fastenervalues["b_max"] := eval(NODETimberFasteners:-b_max[fastener["fastenerProducer"], fastener["fastenerProduct"], d_, ls_][1]);
 
 	if GetProperty("ComboBox_washerProducer", 'enabled') = "true" then
 
 		fastener["washerProducer"] := GetProperty("ComboBox_washerProducer", 'value');
 		fastener["washerProduct"] := GetProperty("ComboBox_washerProduct", 'value');
-		
-		fastenervalues["washerInfo"] := NODETimberFastenersWashers:-detailinformation[d_, fastener["washerProducer"], fastener["washerProduct"]][1];
-		fastenervalues["washer_dint"] := eval(NODETimberFastenersWashers:-dint[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
-		fastenervalues["washer_dext"] := eval(NODETimberFastenersWashers:-dext[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
-		fastenervalues["washer_s"] := eval(NODETimberFastenersWashers:-s[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
-		fastenervalues["washer_A_ef"] := eval(NODETimberFastenersWashers:-A_ef(d_, fastener["washerProducer"], fastener["washerProduct"]));
-		fastenervalues["washer_N_axk"] := eval(NODETimberFastenersWashers:-N_axk(d_, fastener["washerProducer"], fastener["washerProduct"]));
-
-		WriteValueToComponent("washerInfo", fastenervalues["washerInfo"], {"nocheck"});
-		WriteValueToComponent("washer_dint", round2(fastenervalues["washer_dint"],1), {"nocheck"});
-		WriteValueToComponent("washer_dext", round2(fastenervalues["washer_dext"],1), {"nocheck"});
-		WriteValueToComponent("washer_s", round2(fastenervalues["washer_s"],1), {"nocheck"});
-		WriteValueToComponent("washer_N_axk", round2(fastenervalues["washer_N_axk"],1), {"nocheck"});		
 	
 	else
 		fastener["washerProducer"] := "false";
@@ -183,14 +250,6 @@ ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
 			fastener["SharpMetalProduct"] := GetProperty("ComboBox_SharpMetalProduct", 'value');
 			fastener["SharpMetalStripes"] := GetProperty("ComboBox_SharpMetalStripes", 'value');
 			fastener["SharpMetalLength"] := parse(GetProperty("TextArea_SharpMetalLength", 'value')) * Unit('mm');
-			#
-			fastenervalues["SharpMetal_f_v0k"] := eval(NODETimberFastenersSharpMetal:-f_v0k["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
-			fastenervalues["SharpMetal_f_v90k"] := eval(NODETimberFastenersSharpMetal:-f_v90k["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
-			fastenervalues["SharpMetal_f_vEGk"] := eval(NODETimberFastenersSharpMetal:-f_vEGk["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
-
-			fastenervalues["SharpMetal_k_ser0k"] := eval(NODETimberFastenersSharpMetal:-k_ser0k["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
-			fastenervalues["SharpMetal_k_ser90k"] := eval(NODETimberFastenersSharpMetal:-k_ser90k["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
-			fastenervalues["SharpMetal_k_serEGk"] := eval(NODETimberFastenersSharpMetal:-k_serEGk["true", fastener["SharpMetalProducer"], fastener["SharpMetalProduct"]][1]);
 			
 		else
 			fastener["SharpMetalProducer"] := "false";
@@ -203,11 +262,6 @@ ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
 		if fastener["ShearConnector"] = "Split ring" then
 			fastener["SplitRingtype"] := GetProperty("ComboBox_SplitRingtype", value);
 			fastener["SplitRingdc"] := parse(GetProperty("ComboBox_SplitRingdc", 'value')) * Unit('mm');
-			fastenervalues["SplitRingt"] := NODETimberSplitRing:-t[fastener["SplitRingtype"], round(convert(fastener["SplitRingdc"], 'unit_free'))][1];		# inner circle;
-			
-			WriteValueToComponent("SplitRingt", round(convert(fastenervalues["SplitRingt"], 'unit_free')), {"nocheck"});		
-			fastenervalues["SplitRinghc"] := NODETimberSplitRing:-hc[fastener["SplitRingtype"], round(convert(fastener["SplitRingdc"], 'unit_free'))][1];		# inner circle;
-			WriteValueToComponent("SplitRinghc", round(convert(fastenervalues["SplitRinghc"], 'unit_free')), {"nocheck"});					
 		else
 			fastener["SplitRingtype"] := "false";
 			fastener["SplitRingdc"] := "false"
@@ -218,10 +272,6 @@ ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
 			fastener["ToothedPlatesides"] := GetProperty("ComboBox_ToothedPlatesides", value);
 			fastener["ToothedPlatetype"] := GetProperty("ComboBox_ToothedPlatetype", value);
 			fastener["ToothedPlatedc"] := parse(GetProperty("ComboBox_ToothedPlatedc", 'value')) * Unit('mm');
-			fastenervalues["ToothedPlated1"] := NODETimberToothedPlateConnectors:-d1[fastener["ToothedPlatesides"], fastener["ToothedPlatetype"], round(convert(fastener["ToothedPlatedc"], 'unit_free'))][1];		# inner circle;
-			SetProperty("TextArea_ToothedPlatedb", 'value',round(convert(fastenervalues["ToothedPlated1"], 'unit_free')));
-			fastenervalues["ToothedPlatehc"] := NODETimberToothedPlateConnectors:-hc[fastener["ToothedPlatesides"], fastener["ToothedPlatetype"], round(convert(fastener["ToothedPlatedc"], 'unit_free'))][1];		# height of teeth;
-			SetProperty("TextArea_ToothedPlatehc", 'value',round(convert(fastenervalues["ToothedPlatehc"], 'unit_free')));
 		else
 			fastener["ToothedPlatesides"] := "false";
 			fastener["ToothedPlatetype"] := "false";
@@ -248,6 +298,26 @@ ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
 		fastener["alphaScrew"] := GetProperty("Slider_alphaScrew", 'value') * Unit('degree')
 	else
 		fastener["alphaScrew"] := "false"
+	end if;
+
+	# catalogue values (CORE) - after all GUI reads, so the current diameter is used
+	LookupFastenervalues(fastener, fastenervalues);
+
+	# writeout looked-up values
+	if fastener["washerProducer"] <> "false" then
+		WriteValueToComponent("washerInfo", fastenervalues["washerInfo"], {"nocheck"});
+		WriteValueToComponent("washer_dint", round2(fastenervalues["washer_dint"],1), {"nocheck"});
+		WriteValueToComponent("washer_dext", round2(fastenervalues["washer_dext"],1), {"nocheck"});
+		WriteValueToComponent("washer_s", round2(fastenervalues["washer_s"],1), {"nocheck"});
+		WriteValueToComponent("washer_N_axk", round2(fastenervalues["washer_N_axk"],1), {"nocheck"});		
+	end if;
+	if assigned(fastener["ShearConnector"]) and fastener["ShearConnector"] = "Split ring" then
+		WriteValueToComponent("SplitRingt", round(convert(fastenervalues["SplitRingt"], 'unit_free')), {"nocheck"});		
+		WriteValueToComponent("SplitRinghc", round(convert(fastenervalues["SplitRinghc"], 'unit_free')), {"nocheck"});					
+	end if;
+	if assigned(fastener["ShearConnector"]) and fastener["ShearConnector"] = "Toothed-plate" then
+		SetProperty("TextArea_ToothedPlatedb", 'value',round(convert(fastenervalues["ToothedPlated1"], 'unit_free')));
+		SetProperty("TextArea_ToothedPlatehc", 'value',round(convert(fastenervalues["ToothedPlatehc"], 'unit_free')));
 	end if;
 
 	# writeout properties
@@ -315,6 +385,15 @@ SetComboConnectionAfterXMLImport := proc(WhateverYouNeed::table)
 	for i in WhateverYouNeed["componentvariables"]["var_connection_cut"] do
 		WriteValueToComponent(i, WhateverYouNeed["calculations"]["structure"]["connection"][i], {"nocheck"});	
 	end do;
+
+	# 6.2net choice (backlog #4); files saved before 2026-12 do not have it
+	if assigned(WhateverYouNeed["componentvariables"]["var_connection_netsection"]) then
+		for i in WhateverYouNeed["componentvariables"]["var_connection_netsection"] do
+			if member(WhateverYouNeed["calculations"]["structure"]["connection"][i], {"f t,0,d", "f c,0,d"}) then
+				WriteValueToComponent(i, WhateverYouNeed["calculations"]["structure"]["connection"][i], {"nocheck"});
+			end if;
+		end do;
+	end if;
 
 	for i in WhateverYouNeed["componentvariables"]["var_connection_angle"] do
 		WriteValueToComponent(i, WhateverYouNeed["calculations"]["structure"]["connection"][i], {"nocheck"});	

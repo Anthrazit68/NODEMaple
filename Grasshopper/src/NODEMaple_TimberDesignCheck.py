@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Copyright (C) 2026 <your name>
+# Copyright (C) 2026 Andreas Zieritz
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -16,10 +16,11 @@ The EC5_6 dispatch covers tension, compression, bending, shear, torsion
 and special construction types (6.4).
 
 Consumes one JSON per worksheet input block (see
-"NODEMaple Timber ULS.pdf" for the block definitions):
+"NODEMaple Timber ULS.pdf" for the block definitions); each block
+component has its own source file, Grasshopper/src/NODEMaple_<name>.py:
 
   project           <- NODEMaple_ProjectParameters   (MANDATORY)
-  material          <- NODEMaple_BeamMaterial         (MANDATORY)
+  member            <- NODEMaple_TimberMemberData     (MANDATORY)
   loadcases         <- NODEMaple_LoadDefinition xN    (MANDATORY)
   buckling          <- NODEMaple_BeamBuckling        (OPTIONAL*)
   support_check     <- NODEMaple_SupportCheck         (OPTIONAL*)
@@ -58,8 +59,16 @@ Defaults for optional blocks (matching the Limtreboka examples):
   end_notch:         not notched, h_ef=80, l_incl=100 mm, x=0
 
 Input:
+  xml_input         : optional: existing NODEMaple .xml file (section 6,
+                      one position) to calculate instead of the connected
+                      design inputs.  The other design inputs (project ...
+                      end_notch) are then ignored with a warning; all
+                      blocks come from the file.  The file is only read;
+                      write_file is ignored.  A relative path starts at
+                      the folder of the saved Grasshopper file.
+                      Empty = use the design inputs
   project           : JSON from NODEMaple_ProjectParameters (mandatory)
-  material          : JSON from NODEMaple_BeamMaterial (mandatory)
+  member            : JSON from NODEMaple_TimberMemberData (mandatory)
   loadcases         : JSON strings from NODEMaple_LoadDefinition
                       xN (mandatory; flattened list)
   buckling          : JSON from NODEMaple_BeamBuckling (optional,
@@ -86,27 +95,35 @@ Input:
   run               : True -> execute (spawn cmaple, calculate, export);
                       False -> dry run: validate and echo inputs in
                       debug without spawning Maple
-  maple_version     : Maple year, e.g. "2026" (ignored when the
-                      MAPLE environment variable is set)
+  maple_version     : Maple year, e.g. "2026"; optional - empty =
+                      NODEMaple settings file (%APPDATA%\\NODEMaple\\
+                      settings.json), else the newest installed Maple
 
 Output:
+  eta_max            : global maximum utilization over all cases
+  governing_loadcase : name of the governing loadcase
+  governing_code     : code of the governing case's governing check
   loadcase_list      : names in calculation order (index key for
                        the trees below)
+  etamax_tree        : max eta per loadcase (-1 if none)
+  code_tree          : governing check "<code> <description>"
+                       per loadcase
   eta_tree           : eta per executed check, sorted by value
                        ascending (branch i = loadcase i; governing
                        check = last item of a branch)
   check_tree         : check code per eta - item i labels item i
-                       in eta_tree (Maple-quoted, "616" etc.)
-  etamax_tree        : max eta per loadcase (-1 if none)
-  code_tree          : governing check "<code> <description>"
-                       per loadcase
-  eta_max            : global maximum utilization over all cases
-  governing_loadcase : name of the governing loadcase
-  governing_code     : code of the governing case's governing check
+                       in eta_tree (616, 6.1.7, ... - no quotes)
+  error              : first ERR| message of the run, else the first
+                       warning that is an ERROR, or None
+  warnings           : warnings of the calculation (list); also shown
+                       on the component. An ERROR means the result
+                       must not be used as it is
   saved              : True if the XML file was written
                        (always False when write_file=False)
-  error              : first ERR| message of the run, or None
-  debug              : header (inputs, blocks in use/on defaults,
+  versions           : Maple version and installation, then one line
+                       per NODEMaple library: build time, Maple used
+                       to build, Git commit, workbook loaded
+  debug              : versions, header (inputs, blocks in use/on defaults,
                        parsed record counts, force echoes) followed
                        by the raw Maple output
 
@@ -124,7 +141,9 @@ Protocol is ASCII-only; mstr() transliterates as a safety net.
 
 import os
 import json
+import shutil
 import subprocess
+import tempfile
 import Grasshopper
 from Grasshopper.Kernel.Data import GH_Path
 
@@ -148,15 +167,92 @@ def ascii_safe(s):
 # Configuration
 # ---------------------------------------------------------------------------
 
-if os.environ.get("MAPLE"):
-    MAPLE_ROOT = os.environ["MAPLE"]
-else:
-    MAPLE_ROOT = os.path.join(r"C:\Program Files", f"Maple {maple_version}")
+def _maple_root(maple_version):
+    """Maple installation to start (backlog #17): the maple_version input if
+    connected, else "maple_version" in the NODEMaple settings file
+    %APPDATA%\\NODEMaple\\settings.json, else the newest installed Maple.
+    The MAPLE environment variable is not used: set to another version it
+    mixes Maple versions. The started cmaple gets a matching MAPLE."""
+    import glob, json
+    v = "" if maple_version is None else str(maple_version).strip()
+    src = "maple_version input"
+    if not v:
+        path = os.path.join(os.environ.get("APPDATA", ""), "NODEMaple", "settings.json")
+        try:
+            with open(path, encoding="utf-8-sig") as fh:
+                v = str(json.load(fh).get("maple_version", "")).strip()
+            src = "settings file " + path
+        except (OSError, ValueError, AttributeError):
+            v = ""
+    if v:
+        root = os.path.join(r"C:\Program Files", "Maple %s" % v)
+        if not os.path.isfile(os.path.join(root, "bin.X86_64_WINDOWS", "cmaple.exe")):
+            raise RuntimeError("Maple %s (from %s) is not installed: %s" % (v, src, root))
+        return root
+    found = sorted(glob.glob(r"C:\Program Files\Maple *\bin.X86_64_WINDOWS\cmaple.exe"))
+    if not found:
+        raise RuntimeError("No Maple installation found under C:\\Program Files")
+    return os.path.dirname(os.path.dirname(found[-1]))
+
+
+MAPLE_ROOT = _maple_root(maple_version)
 
 MAPLE_PATH = os.path.join(MAPLE_ROOT, "bin.X86_64_WINDOWS", "cmaple.exe")
 
+
+def version_lines(raw, maple_root):
+    """Maple and NODEMaple library versions for the 'versions' output.
+
+    Reads the REC|env lines NODEBridge:-Session prints first:
+      REC|env|maple|<running Maple>
+      REC|env|library|<lib>|<built>|<built with Maple>|<commit>|<workbook>
+    and the settings of the calculation from NODEBridge:-RunLoadcases:
+      REC|env|code|<Eurocode generation>|<national annex>
+    raw=None (dry run) gives the Maple installation only."""
+    maple, code, libs = None, [], []
+    for s in (raw or "").splitlines():
+        p = s.strip().split("|")
+        if p[:3] == ["REC", "env", "maple"] and len(p) >= 4:
+            maple = p[3]
+        elif p[:3] == ["REC", "env", "code"] and len(p) >= 5:
+            code = ["Design code: Eurocode generation %s, national annex %s"
+                    % (p[3], p[4])]
+        elif p[:3] == ["REC", "env", "library"] and len(p) >= 8:
+            if p[4] == "no build stamp":
+                libs.append("%s: no build stamp (rebuild the library)" % p[3])
+            else:
+                libs.append("%s: built %s with %s, commit %s, %s" % tuple(p[3:8]))
+    if raw is None:
+        return ["Maple: %s (not started - dry run)" % maple_root]
+    out = ["Maple: %s (%s)" % (maple or "version not reported", maple_root)]
+    if not libs:
+        libs = ["libraries: no version information - NODELibrary.Utils.maple "
+                "was built before the version stamp, rebuild it"]
+    return out + code + libs
+
 CALCULATIONTYPE = "NS-EN 1995-1-1, Section 6: Ultimate limit state design principles"
 CALCULATIONTYPE_SHORT = "Eurocode 5 part 1-1 ULS"
+
+
+def _warn(msg):
+    """Orange runtime message; the calculation goes on."""
+    if "ghenv" in globals():
+        ghenv.Component.AddRuntimeMessage(
+            Grasshopper.Kernel.GH_RuntimeMessageLevel.Warning, msg)
+
+
+def show_warnings(raw, err):
+    """Warnings of the calculation -> (list of texts, error); each one is also
+    shown as an orange runtime message. NODEBridge:-RunLoadcases prints
+      REC|warn|<loadcase>|<level>: <text>   (each text once per run)
+    An "ERROR: ..." also becomes the error if the run itself reported none."""
+    found = [s.strip().split("|", 3)[3] for s in raw.splitlines()
+             if s.strip().startswith("REC|warn|") and s.count("|") >= 3]
+    for w in found:
+        _warn(w)
+    if err is None:
+        err = next((w for w in found if w.startswith("ERROR")), None)
+    return found, err
 
 
 def run_maple_script(script, timeout=180):
@@ -249,6 +345,78 @@ def _parse_json(value, label):
         raise ValueError("%s input is not valid JSON" % label)
 
 
+def _fail(msg):
+    raise ValueError(msg)
+
+
+def from_canvas_folder(path):
+    """Relative path -> full path, seen from the folder of the Grasshopper file."""
+    import os
+    if os.path.isabs(path):
+        return path
+    doc = ghenv.Component.OnPingDocument()
+    gh_file = doc.FilePath if doc is not None else None
+    if not gh_file:
+        _fail("xml_input: save the Grasshopper file first - the relative path %s "
+              "starts at its folder" % path)
+    return os.path.normpath(os.path.join(os.path.dirname(str(gh_file)), path))
+
+
+def read_xml_input(path):
+    """Check an existing NODEMaple XML file -> (text, loadcase names in file
+    order). Stops with a message if this runner cannot calculate the file."""
+    import os
+    import xml.etree.ElementTree as ET
+    if not os.path.isfile(path):
+        _fail("xml_input: file not found: %s" % path)
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+        root = ET.fromstring(data)
+    except (OSError, ET.ParseError) as e:
+        _fail("xml_input: cannot read %s: %s" % (path, e))
+    # a position is a calculation element with loadcases (the outer
+    # calculation element only groups the positions of one type)
+    pos = [c for c in root.iter("calculation") if c.find("loadcases") is not None]
+    mine = [c for c in pos if c.get("calculationtype") == CALCULATIONTYPE]
+    if not mine:
+        found = sorted(set(c.get("calculationtype") or "?" for c in pos))
+        _fail("xml_input: this runner calculates \"%s\"; the file has: %s"
+              % (CALCULATIONTYPE, "; ".join(found) or "no calculation"))
+    if len(mine) > 1:
+        _fail("xml_input: the file has %d positions (%s) - export one "
+              "position per file" % (len(mine), ", ".join(c.get("positionnumber") or "?" for c in mine)))
+    names = [lc.get("name") for lc in mine[0].find("loadcases").findall("loadcase")]
+    if not names:
+        _fail("xml_input: the file has no loadcases")
+    return data.decode("utf-8", "replace"), names
+
+
+# ---------------------------------------------------------------------------
+# xml_input: calculate an existing XML file instead of the design inputs
+# ---------------------------------------------------------------------------
+
+# globals(): a component without this input still works
+xml_input = globals().get("xml_input")
+xml_input = "" if xml_input is None else str(xml_input).strip().strip('"')
+xml_names = []
+if xml_input:
+    ignored = [n for n, v in (("project", project), ("member", member),
+               ("loadcases", loadcases), ("buckling", buckling),
+               ("support_check", support_check), ("h_load_area", h_load_area),
+               ("tapered_curved", tapered_curved), ("end_notch", end_notch))
+               if any(x is not None and str(x).strip() for x in _flatten(v))]
+    if ignored:
+        _warn("xml_input is connected: the file is calculated, these inputs "
+              "are ignored: " + ", ".join(ignored))
+    if write_file:       # never delete or overwrite: xml_path may be the input
+        _warn("write_file ignored: xml_input is already an XML file")
+    write_file = False
+    xml_input = from_canvas_folder(xml_input)
+    xml_text, xml_names = read_xml_input(xml_input)
+    project = member = loadcases = buckling = support_check = None
+    h_load_area = tapered_curved = end_notch = None
+
 # ---------------------------------------------------------------------------
 # Parse group inputs (JSON) - clear errors instead of silent zeros
 # ---------------------------------------------------------------------------
@@ -257,8 +425,10 @@ P = _parse_json(project, "project")
 for k in ("project_number", "project_title", "client",
           "position_number", "position_text"):
     P.setdefault(k, "")
+P["generation"] = str(P.get("generation") or "1")
+P["national_annex"] = str(P.get("national_annex") or "NO")
 
-M = _parse_json(material, "material")
+M = _parse_json(member, "member")
 material_name = str(M.get("material_name", "")).strip()
 section_name = str(M.get("section_name", "")).strip()
 
@@ -337,6 +507,9 @@ for item in _flatten(loadcases):
             vals.append(0.0)
     cases.append((str(r.get("name", "LC")).strip() or "LC", vals))
 
+if xml_input:
+    cases = [(n, [0.0] * 7) for n in xml_names]     # names only, forces are in the file
+
 xml_path = "" if xml_path is None else str(xml_path).strip()
 write_file = bool(write_file)
 run = bool(run)
@@ -361,11 +534,11 @@ def _triggers_622(v):
 def _validate():
     msgs = []
     if not material_name:
-        msgs.append("material: material_name missing - connect "
-                    "NODEMaple_BeamMaterial")
+        msgs.append("member: material_name missing - connect "
+                    "NODEMaple_TimberMemberData")
     if not section_name:
-        msgs.append("material: section_name missing - connect "
-                    "NODEMaple_BeamMaterial")
+        msgs.append("member: section_name missing - connect "
+                    "NODEMaple_TimberMemberData")
     if not cases:
         msgs.append("loadcases: none - connect at least one "
                     "NODEMaple_LoadDefinition")
@@ -427,7 +600,7 @@ def _validate():
                     "invalid notch geometry (l_incl, mm)")
     return msgs
 
-problems = _validate()
+problems = [] if xml_input else _validate()     # the file holds all blocks
 
 if not run:
     loadcase_list = [n for n, _ in cases]
@@ -440,7 +613,9 @@ if not run:
     governing_code = ""
     saved_flag = False
     error = "DRY RUN (run=False)" if not problems else "; ".join(problems)
-    debug = ("DRY RUN - inputs parsed:\n"
+    warnings = []
+    versions = version_lines(None, MAPLE_ROOT)
+    debug = "\n".join(versions) + "\n\n" + ("DRY RUN - inputs parsed:\n"
              "material : %s\nsection  : %s\n"
              "loadcases: %s\nxml_path : %s (write_file=%s)\n"
              "h_load_area: %s\n"
@@ -456,6 +631,9 @@ if not run:
                            if s and not s.startswith("default")]) or "none",
                 "; ".join(blocks_defaults) or "none",
                 "; ".join(problems) or "none"))
+    if xml_input:
+        debug = "\n".join(versions) + "\n\nDRY RUN - xml_input: " + xml_input + \
+            "\nloadcases: " + ", ".join(loadcase_list) + "\n\n" + xml_text
 else:
     if problems:
         raise ValueError("; ".join(problems))
@@ -480,20 +658,24 @@ else:
     A('kernelopts(printbytes=false):')
     A('interface(prettyprint=0):')
     A('with(Units[Simple]):')
-    A('WhateverYouNeed := table():')
-    A('')
-    A('# --- skeleton ---------------------------------------------------------')
-    A('NODEFunctions:-LibInitCommon(WhateverYouNeed, "' +
-      mstr(CALCULATIONTYPE) + '"):')
-    A('if not assigned(WhateverYouNeed["warnings"]) then')
-    A('    printf("ERR|LibInitCommon did not initialize WhateverYouNeed\\n"):')
+    A('if not type(NODEBridge, `module`) then')
+    A('    printf("ERR|NODEBridge not found - rebuild NODELibrary.Utils.maple\\n"):')
     A('    quit:')
     A('end if:')
-    A('NODETimberGUI:-InitSpecific_EC5_6():')
+    A('')
+    A('# --- headless session (NODEBridge, Utils library) ----------------------')
+    A('try')
+    A('    NODEBridge:-Session("' + mstr(CALCULATIONTYPE) + '"):')
+    A('catch:')
+    A('    printf("ERR|%s\\n", StringTools:-FormatMessage(lastexception[2..-1])):')
+    A('    quit:')
+    A('end try:')
     A('WhateverYouNeed["calculations"]["calculationtype_short"] := "' +
       mstr(CALCULATIONTYPE_SHORT) + '":')
-    A('WhateverYouNeed["calculations"]["suppress_gui"] := true:')
-    A('WhateverYouNeed["material"] := "timber":')
+    A('WhateverYouNeed["calculations"]["activesettings"]["generation"] := "' +
+      mstr(P["generation"]) + '":')
+    A('WhateverYouNeed["calculations"]["activesettings"]["national_annex"] := "' +
+      mstr(P["national_annex"]) + '":')
     A('')
     A('# --- project and position metadata ------------------------------------')
     A('WhateverYouNeed["projectdata"] := table([')
@@ -511,27 +693,13 @@ else:
       '"M_tQk", "M_td"}:')
     A('')
     A('# --- active material and section --------------------------------------')
-    A('matname := "' + mstr(material_name) + '":')
-    A('sectname := "' + mstr(section_name) + '":')
-    A('NODETimberEN1995:-GetMaterialdata(matname, WhateverYouNeed):')
-    A('NODETimberEN1995:-GetSectiondata(sectname, WhateverYouNeed):')
-    A('if not assigned(WhateverYouNeed["materialdata"]["name"]) then')
-    A('    WhateverYouNeed["materialdata"]["name"] := matname:')
-    A('end if:')
-    A('if not assigned(WhateverYouNeed["sectiondata"]["name"]) then')
-    A('    WhateverYouNeed["sectiondata"]["name"] := sectname:')
-    A('end if:')
-    A('if not assigned(WhateverYouNeed["sectiondata"]["sectiontype"]) then')
-    A('    WhateverYouNeed["sectiondata"]["sectiontype"] := "Rectangular":')
-    A('end if:')
-    A('WhateverYouNeed["materials"][matname] := '
-      'eval(WhateverYouNeed["materialdata"]):')
-    A('WhateverYouNeed["sections"][sectname] := '
-      'eval(WhateverYouNeed["sectiondata"]):')
-    A('WhateverYouNeed["calculations"]["activesettings"]["activematerial"] '
-      ':= matname:')
-    A('WhateverYouNeed["calculations"]["activesettings"]["activesection"] '
-      ':= sectname:')
+    A('try')
+    A('    NODEBridge:-SetMember("' + mstr(material_name) + '", "' +
+      mstr(section_name) + '"):')
+    A('catch:')
+    A('    printf("ERR|%s\\n", StringTools:-FormatMessage(lastexception[2..-1])):')
+    A('    quit:')
+    A('end try:')
     A('')
     A('# --- structure blocks --------------------------------------------------')
     A('structure := WhateverYouNeed["calculations"]["structure"]:')
@@ -583,20 +751,7 @@ else:
       ', "l_incl" = ' + lincl_652 + ', "x_652" = ' + x_652 + ']):')
     A('printf("DBG|block|code_652|' + src_652 + '\\n"):')
     A('')
-    A('try')
-    A('    NODETimberEN1995:-calculate_k_64():')
-    A('catch:')
-    A('        printf("ERR|calculate_k_64 failed: %a\\n", [lastexception]):')
-    A('end try:')
-    A('printf("DBG|k_64|k_m_alpha=%a,k_r=%a,k_l=%a\\n", '
-      'WhateverYouNeed["results"]["k_64"]["k_m_alpha"], '
-      'WhateverYouNeed["results"]["k_64"]["k_r"], '
-      'WhateverYouNeed["results"]["k_64"]["k_l"]):')
-    A('if not assigned(WhateverYouNeed["results"]["k_64"]["k_m_alpha"]) then')
-    A('    WhateverYouNeed["results"]["k_64"] := table(')
-    A('        ["k_m_alpha" = 1, "k_r" = 1, "k_l" = 1]):')
-    A('end if:')
-    A('')
+    # k_64 factors (6.4): computed by Main_EC5_6 itself (backlog #10)
     A('# --- loadcases --------------------------------------------------------')
 
     for cname, vals in cases:
@@ -625,86 +780,21 @@ else:
     names_str = ", ".join('"' + mstr(c) + '"' for c, _ in cases)
     A('loadcasenames := [' + names_str + ']:')
     A('')
-    A('# --- run all loadcases -------------------------------------------------')
-    A('# calculatingAllLoadcases flag: with the updated worksheet package')
-    A('# Main_EC5_6 owns the flag (set from the action argument on entry,')
-    A('# reset in a finally clause on every exit path).  The writes below')
-    A('# are belt-and-braces: they keep the flag correct during the loop')
-    A('# even if this cmaple runs against a library version without that')
-    A('# fix, and the finally guarantees the reset no matter how the loop')
-    A('# ends (normal completion, error outside the per-loadcase try, or')
-    A('# the MASTERALARM break).  Remove both writes once every deployed')
-    A('# library has the fix (step 4 of the flag cleanup).')
-    A('WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := true:')
-    A('overallmax := 0:')
-    A('maxlc := "":')
-    A('maxcode := "":')
-    A('maxdesc := "":')
-    A('failedcount := 0:')
+    A('# --- run all loadcases (NODEBridge: loop, REC lines, governing) ------')
+    A('failedcount := nops(loadcasenames):')
     A('try')
-    A('    for lcname in loadcasenames do')
-    A('        force := WhateverYouNeed["calculations"]["loadcases"][lcname]:')
-    A('        printf("DBG|lc|%s|alpha=%a,F_xd=%a,M_yd=%a,M_zd=%a,'
-      'V_yd=%a,V_zd=%a,M_td=%a\\n",')
-    A('               lcname, evalf(force["alpha"]), evalf(force["F_xd"]), '
-      'evalf(force["M_yd"]), evalf(force["M_zd"]),')
-    A('               evalf(force["V_yd"]), evalf(force["V_zd"]), '
-      'evalf(force["M_td"])):')
-    A('        WhateverYouNeed["calculations"]["activesettings"]'
-      '["activeloadcase"] := lcname:')
-    A('        try')
-    A('            NODETimberGUI:-Main_EC5_6("CalculateAllLoadcases"):')
-    A('            etatab := eval(WhateverYouNeed["results"]["eta"]):')
-    A('            codetab := eval(WhateverYouNeed["results"]["comments"]):')
-    A('            emax := evalf(etatab["max"]):')
-    A('            printf("REC|lc|%s|etamax|%a\\n", lcname, emax):')
-    A('            for k in [indices(etatab)] do')
-    A('                if op(k) <> "max" then')
-    A('                    printf("REC|eta|%s|%a|%a\\n", lcname, op(k), '
-      'evalf(etatab[op(k)])):')
-    A('                end if:')
-    A('            end do:')
-    A('            printf("REC|code|%s|%a|%a\\n", lcname, '
-      'codetab["usedcode"], codetab["usedcodeDescription"]):')
-    A('            if emax > overallmax then')
-    A('                overallmax := emax:')
-    A('                maxlc := lcname:')
-    A('                maxcode := codetab["usedcode"]:')
-    A('                maxdesc := codetab["usedcodeDescription"]:')
-    A('            end if:')
-    A('        catch:')
-    A('            printf("ERR|Main_EC5_6 failed for %s: %a\\n", lcname, '
-      '[lastexception]):')
-    A('            failedcount := failedcount + 1:')
-    A('        end try:')
-    A('        if NODEFunctions:-MASTERALARM(WhateverYouNeed["warnings"]) then')
-    A('            printf("ERR|fatal warning in loadcase %s\\n", lcname):')
-    A('            break:')
-    A('        end if:')
-    A('    end do:')
-    A('finally')
-    A('    WhateverYouNeed["calculations"]["calculatingAllLoadcases"] := false:')
+    A('    failedcount := NODEBridge:-RunLoadcases(loadcasenames):')
+    A('catch:')
+    A('    printf("ERR|%s\\n", StringTools:-FormatMessage(lastexception[2..-1])):')
     A('end try:')
     A('')
-    A('# --- governing loadcase active ----------------------------------------')
-    A('if maxlc <> "" then')
-    A('    WhateverYouNeed["calculations"]["activesettings"]'
-      '["activeloadcase"] := maxlc:')
-    A('end if:')
-    A('printf("REC|summary|etamax|%a\\n", overallmax):')
-    A('printf("REC|summary|governingloadcase|%s\\n", maxlc):')
-    A('printf("REC|summary|governingcode|%s\\n", maxcode):')
-    A('printf("REC|summary|governingdescription|%s\\n", maxdesc):')
-    A('printf("REC|summary|failed|%d\\n", failedcount):')
 
     if write_file:
         fwd_xml_path = xml_path.replace("\\", "/")
         A('# --- save to XML (write_file=True) ------------------------------------')
-        A('if maxlc <> "" then')
+        A('if failedcount < nops(loadcasenames) then')
         A('    try')
-        A('        NODEXML:-XMLFileInOut("export", WhateverYouNeed, "' +
-          mstr(fwd_xml_path) + '"):')
-        A('        printf("REC|saved|text|%s\\n", "' + mstr(fwd_xml_path) + '"):')
+        A('        NODEBridge:-ExportXML("' + mstr(fwd_xml_path) + '"):')
         A('    catch:')
         A('        printf("ERR|XML export failed: %a\\n", [lastexception]):')
         A('    end try:')
@@ -714,7 +804,30 @@ else:
 
     A('quit:')
     script = "\n".join(L) + "\n"
-    raw = run_maple_script(script)
+    if xml_input:
+        # the file replaces the script of the design inputs. Run on a copy:
+        # the import writes a .log file beside the file
+        fd, tmp = tempfile.mkstemp(prefix="NODEMaple_design_", suffix=".xml")
+        os.close(fd)
+        try:
+            shutil.copyfile(xml_input, tmp)
+            raw = run_maple_script("\n".join([
+                'kernelopts(printbytes=false):', 'interface(prettyprint=0):',
+                'with(Units[Simple]):',
+                'if not type(NODEBridge, `module`) then',
+                '    printf("ERR|NODEBridge not found - rebuild NODELibrary.Utils.maple\\n"):',
+                'else',
+                '    NODEBridge:-RunXML("' + mstr(tmp.replace("\\", "/")) + '", "' +
+                mstr(CALCULATIONTYPE) + '"):',
+                'end if:', 'quit:', '']))
+        finally:
+            for f in (tmp, tmp[:-4] + ".log"):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+    else:
+        raw = run_maple_script(script)
 
     # -----------------------------------------------------------------------
     # Parse results
@@ -749,7 +862,7 @@ else:
                     (parts[3], float(parts[4])))
             except ValueError:
                 pass
-        elif s.startswith("REC|code|") and len(parts) >= 5:
+        elif s.startswith("REC|usedcode|") and len(parts) >= 5:
             lc_code[parts[2]] = (parts[3], parts[4])
         elif s.startswith("REC|summary|etamax|") and len(parts) == 4:
             try:
@@ -758,12 +871,13 @@ else:
                 pass
         elif s.startswith("REC|summary|governingloadcase|") and len(parts) == 4:
             gov_lc = parts[3]
-        elif s.startswith("REC|summary|governingcode|") and len(parts) == 4:
+        elif s.startswith("REC|summary|governingusedcode|") and len(parts) == 4:
             gov_code = parts[3]
         elif s.startswith("REC|saved|"):
             saved = True
         elif s.startswith("ERR|") and err is None:
             err = s[len("ERR|"):]
+    warnings, err = show_warnings(raw, err)
 
     # -----------------------------------------------------------------------
     # Post-run tripwire: a check may only appear in the results if its
@@ -791,7 +905,7 @@ else:
                 if code == fcode:
                     offenders.append("%s: check %s ran although %s was "
                                      "not connected" % (cname, code, block))
-    if offenders:
+    if offenders and not xml_input:      # an XML file holds all blocks
         raise ValueError(
             "Dispatch mirror drift - results computed on defaults "
             "(connect the named input or update the trigger "
@@ -822,7 +936,8 @@ else:
     saved_flag = saved
     error = err
 
-    debug = ("material : %s\nsection  : %s\n"
+    versions = version_lines(raw, MAPLE_ROOT)
+    debug = "\n".join(versions) + "\n\n" + ("material : %s\nsection  : %s\n"
              "loadcases: %s\nxml_path : %s (write_file=%s)\n"
              "h_load_area: %s\n"
              "structure blocks in use     : %s\n"
@@ -836,6 +951,9 @@ else:
                                     "code_622", "code_652")),
                 "; ".join(blocks_defaults) or "none",
                 len(lc_max), sum(len(v) for v in lc_eta.values())))
+    if xml_input:
+        debug = "\n".join(versions) + "\n\nxml_input: " + xml_input + \
+            "\nloadcases: " + ", ".join(loadcase_list) + "\n"
     for cname in loadcase_list:
         debug += "forces %-12s: %s\n" % (cname,
                                          lc_echo.get(cname, "<no echo>"))

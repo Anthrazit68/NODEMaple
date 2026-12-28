@@ -66,10 +66,10 @@ proc()
     outputFilename := "Timber/Data_NODETimberSections.mm";
     outputFile := FileTools[Text][Open](outputFilename, create=true, overwrite=true);
 
-    FileTools[Text][WriteString](outputFile, sprintf("metadata := %a:\n", eval(metadata)));
-    FileTools[Text][WriteString](outputFile, sprintf("tretype := %a:\n", eval(timbertype_set)));
-    FileTools[Text][WriteString](outputFile, sprintf("profil_b := %a:\n", eval(profil_b)));
-    FileTools[Text][WriteString](outputFile, sprintf("profil_h := %a:\n", eval(profil_h)));
+    FileTools[Text][WriteString](outputFile, sprintf("metadata := %s:\n", NODESortedString(eval(metadata))));
+    FileTools[Text][WriteString](outputFile, sprintf("tretype := %s:\n", NODESortedString(eval(timbertype_set))));
+    FileTools[Text][WriteString](outputFile, sprintf("profil_b := %s:\n", NODESortedString(eval(profil_b))));
+    FileTools[Text][WriteString](outputFile, sprintf("profil_h := %s:\n", NODESortedString(eval(profil_h))));
 
     FileTools[Text][Close](outputFile);
 

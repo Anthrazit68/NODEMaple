@@ -119,21 +119,21 @@ proc()
     outputFilename := "Timber/Data_NODETimberSplitRing.mm";
     outputFile := FileTools[Text][Open](outputFilename, create=true, overwrite=true);
 
-    FileTools[Text][WriteString](outputFile, sprintf("metadata := %a:\n", eval(metadata)));
-    FileTools[Text][WriteString](outputFile, sprintf("type_ := %a:\n", eval(type_set)));
-    FileTools[Text][WriteString](outputFile, sprintf("dc_ := %a:\n", eval(dc_set)));
-    FileTools[Text][WriteString](outputFile, sprintf("producer_ := %a:\n", eval(producer_)));
-    FileTools[Text][WriteString](outputFile, sprintf("information_ := %a:\n", eval(information_)));
-    FileTools[Text][WriteString](outputFile, sprintf("serviceclass_ := %a:\n", eval(serviceclass_)));
-    FileTools[Text][WriteString](outputFile, sprintf("hc_ := %a:\n", eval(hc_)));
-    FileTools[Text][WriteString](outputFile, sprintf("t_ := %a:\n", eval(t_)));
-    FileTools[Text][WriteString](outputFile, sprintf("r_ := %a:\n", eval(r_)));
-    FileTools[Text][WriteString](outputFile, sprintf("a1_ := %a:\n", eval(a1_)));
-    FileTools[Text][WriteString](outputFile, sprintf("a2_ := %a:\n", eval(a2_)));
-    FileTools[Text][WriteString](outputFile, sprintf("a3t_ := %a:\n", eval(a3t_)));
-    FileTools[Text][WriteString](outputFile, sprintf("a3c_ := %a:\n", eval(a3c_)));
-    FileTools[Text][WriteString](outputFile, sprintf("a4t_ := %a:\n", eval(a4t_)));
-    FileTools[Text][WriteString](outputFile, sprintf("a4c_ := %a:\n", eval(a4c_)));
+    FileTools[Text][WriteString](outputFile, sprintf("metadata := %s:\n", NODESortedString(eval(metadata))));
+    FileTools[Text][WriteString](outputFile, sprintf("type_ := %s:\n", NODESortedString(eval(type_set))));
+    FileTools[Text][WriteString](outputFile, sprintf("dc_ := %s:\n", NODESortedString(eval(dc_set))));
+    FileTools[Text][WriteString](outputFile, sprintf("producer_ := %s:\n", NODESortedString(eval(producer_))));
+    FileTools[Text][WriteString](outputFile, sprintf("information_ := %s:\n", NODESortedString(eval(information_))));
+    FileTools[Text][WriteString](outputFile, sprintf("serviceclass_ := %s:\n", NODESortedString(eval(serviceclass_))));
+    FileTools[Text][WriteString](outputFile, sprintf("hc_ := %s:\n", NODESortedString(eval(hc_))));
+    FileTools[Text][WriteString](outputFile, sprintf("t_ := %s:\n", NODESortedString(eval(t_))));
+    FileTools[Text][WriteString](outputFile, sprintf("r_ := %s:\n", NODESortedString(eval(r_))));
+    FileTools[Text][WriteString](outputFile, sprintf("a1_ := %s:\n", NODESortedString(eval(a1_))));
+    FileTools[Text][WriteString](outputFile, sprintf("a2_ := %s:\n", NODESortedString(eval(a2_))));
+    FileTools[Text][WriteString](outputFile, sprintf("a3t_ := %s:\n", NODESortedString(eval(a3t_))));
+    FileTools[Text][WriteString](outputFile, sprintf("a3c_ := %s:\n", NODESortedString(eval(a3c_))));
+    FileTools[Text][WriteString](outputFile, sprintf("a4t_ := %s:\n", NODESortedString(eval(a4t_))));
+    FileTools[Text][WriteString](outputFile, sprintf("a4c_ := %s:\n", NODESortedString(eval(a4c_))));
 
     FileTools[Text][Close](outputFile);
 

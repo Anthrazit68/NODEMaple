@@ -18,9 +18,9 @@ NODEXML := module()
 	uses NODEFunctions; # , Units[Simple]; https://mapleprimes.com/questions/236887-UnitsSimple-Min--Bug
 	description "Funksjoner for import og export av XML filer":
 	option package;
-	export XMLFileInOut;
-	local XMLWrite, XMLImport, XMLMaterialTimber, XMLMaterialConcrete, XMLMaterialSteel, XMLSectionSteel, XMLSectionTimber, XMLCalculations,
-		 XMLRead, GetStoreitemsCalculations, runAfterXMLImport, checkBeforeWriteout, SafeXMLParse, AttributeString;
+	export XMLFileInOut, XMLImport;
+	local XMLWrite, XMLMaterialTimber, XMLMaterialConcrete, XMLMaterialSteel, XMLSectionSteel, XMLSectionTimber, XMLCalculations,
+		 XMLRead, GetStoreitemsCalculations, runAfterXMLImport, checkBeforeWriteout, SafeXMLParse, AttributeString, SchemaWarning;
 
 	checkBeforeWriteout := proc(items, WhateverYouNeed::table)
 		uses DocumentTools;
@@ -122,7 +122,7 @@ NODEXML := module()
 		# StoredsettingsToComponents(WhateverYouNeed);		# setting default variables to components
 
 		if successful then
-			StoreSettings(WhateverYouNeed);
+			# StoreSettings(...) removed (backlog #9): defined nowhere, the call was a silent no-op
 			StoredsettingsToComponents(WhateverYouNeed);
 			
 			for i in WhateverYouNeed["componentvariables"]["var_ComboBox"] do
@@ -236,6 +236,11 @@ NODEXML := module()
 			NODEDocumentCommon:-RunRestoreHandlers(); 	# replaces RunAfterRestoresettings(WhateverYouNeed); # local procedures after restore
 			NODEDocumentCommon:-MainCommon("all");							# run calculation after import
 			# NODEDocumentCommon:-MainCommon("calculation");					# run calculation after import
+
+			# MainCommon has emptied the warnings: show the schema warning again
+			if assigned(WhateverYouNeed["logs"]["XMLSchema"]) and WhateverYouNeed["logs"]["XMLSchema"] <> "" then
+				Alert(WhateverYouNeed["logs"]["XMLSchema"], WhateverYouNeed["warnings"], 2)
+			end if;
 			
 		end if;
 	end proc:
@@ -399,10 +404,10 @@ NODEXML := module()
 				XMLWrite(items, WhateverYouNeed, filename)
 			end if;
 
-		elif action = "import" then
-			NODEDocumentCommon:-Reset();
-			successful := XMLImport(items, WhateverYouNeed);
-			runAfterXMLImport(successful, WhateverYouNeed);
+        elif action = "import" then
+            NODEDocumentCommon:-Reset();
+            successful := XMLImport(items, WhateverYouNeed, filename);   # filename threaded
+            runAfterXMLImport(successful, WhateverYouNeed);
 
 		else
 			Alert(cat("XMLFileInOut unknown command: ", action), WhateverYouNeed["warnings"], 3)
@@ -411,11 +416,11 @@ NODEXML := module()
 	end proc:
 
 
-	XMLImport := proc(items::set, WhateverYouNeed::table)
+	XMLImport := proc(items, WhateverYouNeed::table, filename::{string, symbol} := "")
 		description "Import from XML file";
 		uses DocumentTools;
 		local var_projectdata, xmldata, materials, sections, material, componentVariables, warnings, calculationtype;
-		local i, counter, rqdata, projectdata, successful, logXMLImport;
+		local i, counter, rqdata, projectdata, successful, logXMLImport, activesettings;
 
 		material := WhateverYouNeed["material"];
 		componentVariables := WhateverYouNeed["componentvariables"];
@@ -447,10 +452,22 @@ NODEXML := module()
 		end if;
 
 		# this one is the main routine, where we fetch the ordered items from the XML file
-		xmldata, successful := XMLRead(rqdata, WhateverYouNeed);
+		xmldata, successful := XMLRead(rqdata, WhateverYouNeed, filename);
 		if successful = false then
 			return successful
 		end if;
+
+		# Eurocode generation and national annex: fill in missing settings, refuse the file
+		# before anything is stored if the combination is not supported
+		for counter from 1 to numelems(rqdata) do
+			if rqdata[counter][1] = "calculations" and type(eval(xmldata[counter]), table)
+				and type(eval(xmldata[counter]["activesettings"]), table) then
+				activesettings := eval(xmldata[counter]["activesettings"]);		# same table, not its name
+				if not CheckCodeContext(activesettings, warnings) then
+					return false
+				end if;
+			end if;
+		end do;
 
 		# read data
 		for counter from 1 to numelems(rqdata) do
@@ -665,7 +682,7 @@ NODEXML := module()
 	end proc:
 
 
-	XMLRead := proc(requesteddata::list, WhateverYouNeed::table)
+	XMLRead := proc(requesteddata::list, WhateverYouNeed::table, filename::{string, symbol} := "")
 		description "Read in XML file";
 		uses Maplets[Elements], XMLTools;
 		# local projecttitle, projectnumber, position, designer;
@@ -680,23 +697,34 @@ NODEXML := module()
 		warnings := WhateverYouNeed["warnings"];
 		returndata := [];
 
-		# get filename
-		# https://www.mapleprimes.com/questions/230384-File-Open-Dialogue-Box
-		maplet := Maplet(FileDialog['FD2']('filefilter' = "xml", 'filterdescription' = "XML file", 'onapprove' = Shutdown(['FD2']), 'oncancel' = Shutdown()));
-		afilename := Maplets[Display](maplet);
-		if type(afilename, list) = false then
-			Alert("File could not be opened", warnings, 5);
-			successful := false;
-			return returndata, successful;
-		elif FileTools[Exists](afilename[1]) = false then
-			Alert("File could not be opened", warnings, 5);
-			successful := false;
-			return returndata, successful;
-		else
-			afilename := afilename[1];
-			logfile := FileTools[Text][Open](cat(StringTools:-StringSplit(afilename, ".xml")[1], ".log"), create=true, overwrite=true);
-			successful := true
-		end if;
+        if filename <> "" then
+            # headless path
+            if FileTools[Exists](filename) = false then
+                Alert("File could not be opened", warnings, 5);
+                successful := false; return returndata, successful;
+            end if;
+            afilename := filename;
+            logfile := FileTools[Text][Open](cat(StringTools:-StringSplit(afilename, ".xml")[1], ".log"), create=true, overwrite=true);
+            successful := true;
+        else
+            # get filename
+            # https://www.mapleprimes.com/questions/230384-File-Open-Dialogue-Box
+            maplet := Maplet(FileDialog['FD2']('filefilter' = "xml", 'filterdescription' = "XML file", 'onapprove' = Shutdown(['FD2']), 'oncancel' = Shutdown()));
+            afilename := Maplets[Display](maplet);
+            if type(afilename, list) = false then
+                Alert("File could not be opened", warnings, 5);
+                successful := false;
+                return returndata, successful;
+            elif FileTools[Exists](afilename[1]) = false then
+                Alert("File could not be opened", warnings, 5);
+                successful := false;
+                return returndata, successful;
+            else
+                afilename := afilename[1];
+                logfile := FileTools[Text][Open](cat(StringTools:-StringSplit(afilename, ".xml")[1], ".log"), create=true, overwrite=true);
+                successful := true
+            end if;
+        end if;
 
 		# requested data is a list and can have this format
 		# 1.) chapter to read, e.g. "projectdata", "material", "section" or "all"
@@ -709,9 +737,9 @@ NODEXML := module()
 		# https://mapleprimes.com/questions/242325-Bug-In-XMLToolsParseFile			prolog = true does not work anymore from Maple 2026	
 		xmltree := SafeXMLParse(afilename);
 
-		# .xsd file check - unsure if it is working yet
-		# https://www.mapleprimes.com/questions/239423-XMLTools--Validate--Schema-Location?sq=239423
-		# XMLTools:-Validate(xmltree, schema = "NODEMaple.xsd");
+		# compare with the schema NODEMaple.xsd: a warning only, the import goes on (backlog #32)
+		# XMLTools:-Validate ignores the schema, therefore NODEXMLSchema
+		SchemaWarning(xmltree, logfile, WhateverYouNeed);
 		
 		# logfile := FileTools[Text][Open]((cat(afilename,".log"), create, overwrite));		# create logfile in same directory as xml file
 		# FileTools[Text][WriteString](logfile, cat("logfile for file ", afilename, "\n"));
@@ -736,6 +764,10 @@ NODEXML := module()
 		if HasAttribute(xmltree, "created") then
 			created := AttributeValue(xmltree, "created");
 			FileTools[Text][WriteLine](logfile, cat("created: ", created));
+		end if;
+
+		if HasAttribute(xmltree, "created_with") then						# program that wrote the file, e.g. "Maple 2027.0", "Grasshopper"
+			FileTools[Text][WriteLine](logfile, cat("created with: ", AttributeValue(xmltree, "created_with")));
 		end if;
 
 		# FileTools[Text][WriteString](logfile, cat("source software: ", software, "\t version: ", xmlversion, "\n"));
@@ -1087,8 +1119,8 @@ NODEXML := module()
 													if isNumericVariable(q, WhateverYouNeed) then
 														try
 															returndata5[q] := eval(parse(AttributeValue(xmldummy2, q)));
-															if returndata5[p] = false then		# change boolean false to string "false"
-																returndata5[p] := "false"
+															if returndata5[q] = false then		# change boolean false to string "false"
+																returndata5[q] := "false"
 															end if;
 
 														catch:
@@ -1313,7 +1345,8 @@ NODEXML := module()
 		if action = "overwrite" then	# lager ny fil
 			xmlversion := "2025-01";
 			software := "https://github.com/Anthrazit68/NODEMaple";
-			xmltree := XMLElement("database", ["version" = xmlversion, "source_software" = software, "created" = convert(Date(), string)]);		# general information
+			xmltree := XMLElement("database", ["version" = xmlversion, "source_software" = software, "created" = convert(Date(), string),
+				"created_with" = StringTools:-Split(kernelopts(version), ",")[1]]);		# general information; created_with e.g. "Maple 2027.0"
 		else	# merge
 			xmltree := CleanXML(ParseFile(afilename));
 		end if;
@@ -1577,6 +1610,39 @@ NODEXML := module()
 		parsedXmlTree := XMLTools:-CleanXML(XMLTools:-ParseString(sanitized));
 
 		return parsedXmlTree;
+	end proc:
+
+
+	SchemaWarning := proc(xmltree, logfile, WhateverYouNeed::table)
+		description "Warn about everything in the file that does not match NODEMaple.xsd; never stops the import";
+		local found, i, msg, shown;
+
+		WhateverYouNeed["logs"]["XMLSchema"] := "";
+		try
+			found := NODEXMLSchema:-Deviations(xmltree);
+		catch:
+			FileTools[Text][WriteLine](logfile, cat("schema: check not possible, ", StringTools:-FormatMessage(lastexception[2..-1])));
+			return NULL
+		end try;
+
+		if nops(found) = 0 then
+			FileTools[Text][WriteLine](logfile, "schema: file matches NODEMaple.xsd");
+			return NULL
+		end if;
+
+		for i in found do
+			FileTools[Text][WriteLine](logfile, cat("schema: ", i))
+		end do;
+
+		# one message with the first places, all of them are in the log file
+		shown := min(5, nops(found));
+		msg := cat("XML file does not match the NODEMaple schema, please check: ", StringTools:-Join(found[1..shown], "; "));
+		if nops(found) > shown then
+			msg := cat(msg, "; and ", nops(found) - shown, " more")
+		end if;
+		WhateverYouNeed["logs"]["XMLSchema"] := msg;		# shown again after the import, see runAfterXMLImport
+		Alert(msg, WhateverYouNeed["warnings"], -2);
+		return NULL
 	end proc:
 
 

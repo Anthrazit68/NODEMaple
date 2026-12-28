@@ -24,16 +24,16 @@ NODETimberEN1995 := module()
 	       calculate_k_64, GetMaterialdata, GetSectiondata, strengthclassExists, SetComboBoxMaterial, SetComboBoxSection, Changed_bh, GetActiveSectionName, kh,
 		   GetServiceclasses, GetLoaddurationclasses,  
 	       EC5_812, EC5_814, EC5_814_NA_DE, EC5_62net, EC5_832, EC5_833, AnnexA, calculateMinimumdistances, calculate_amin_max, calculateShearplanes, calculate_t_total, calculate_t, calculate_f_h0k,
-	       BoltandSteelCapacity, calculate_F_axR, checkPredrilled, GetFastenervalues, calculate_n_ef, checkServiceclass, gamma_M, checkOpeningGeometry, calculate_BeamWithOpening, GetCalculatedFastener,
-	       ReadComponentsSpecific_fastener, ReadComponentsSpecific_connection, SetComboFastenersAfterXMLImport, SetComboConnectionAfterXMLImport, SetVisibilityComboboxConnection, validateConnection, SetComboConnection, 
+	       BoltandSteelCapacity, calculate_F_axR, checkPredrilled, GetFastenervalues, calculate_n_ef, checkServiceclass, checkCLT, gamma_M, checkOpeningGeometry, calculate_BeamWithOpening, GetCalculatedFastener,
+	       ReadComponentsSpecific_fastener, ReadComponentsSpecific_connection, LookupFastenervalues, InitFastenervalues, SetComboFastenersAfterXMLImport, SetComboConnectionAfterXMLImport, SetVisibilityComboboxConnection, validateConnection, SetComboConnection, 
 	       SetComboFasteners, SetVisibilityWasher, SetVisibilityShearConnector, SetVisibilityTimberCut, SetComboBoxSharpMetal, SetComboBoxSplitRing, SetComboBoxToothedPlateConnectors, SetVisibilityCutProfile,
 	       SetVisibilityOpening, SetLoadExcentricity, CheckLoadExcentricity, kmod;
 	       
 	       # version   not working as it already is defined in NODEFunctions
 	       
-	local ModuleLoad, EC5_615_EN, EC5_615_NTI, calculate_k_c90, calculate_F_90R, calculate_F_vR, 
+	local ModuleLoad, EC5_812_render, EC5_615_EN, EC5_615_NTI, calculate_k_c90, calculate_F_90R, calculate_F_vR, 
 		calculate_alpha_rope, calculate_k_ef, calculate_f_axk, calculate_f_headk, calculate_f_hk, calculate_F_vR_89_810, calculate_amin_alpha,
-		PrintMinimumdistance, calculate_amin_steel, calculate_n_ef_872, f_k1k;
+		PrintMinimumdistance, calculate_amin_steel, calculate_n_ef_872, f_k1k, NetSectionMoment, k_cr;
 
 # The introducer ("$") must appear as the first character of a line to be recognized as a preprocessor directive.
 $include "Timber/EC5_2.mm";

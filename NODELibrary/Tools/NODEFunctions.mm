@@ -19,7 +19,7 @@ NODEFunctions := module()
 	option package;
 	uses Units[Simple], DocumentTools;
 	
-	export Alert, CalculateAllLoadcases, ComponentExists, ConvertUnitfree, disableTextAreaEtaMax, ExcelFileInOut, HighlightResults, IsHeadless, isNumericVariable, isNumericValue,
+	export Alert, CalculateAllLoadcases, CheckCodeContext, ComponentExists, ConvertUnitfree, disableTextAreaEtaMax, ExcelFileInOut, HighlightResults, IsHeadless, isNumericVariable, isNumericValue,
 			LibInitCommon, MASTERALARM, Materials, MaterialChanged, maxIndexTable, ModifyComboVariables, ModifyLoadcases, PrintAlert, ProcessLoadcasesFromFile, ReadComponentsCommon,
 			ReadComponentsCommon_TimberGUI, ResetComponent, ResetWarnings, Restoresettings, round2, SectionChanged, SetComboBoxValues, Storesettings, SetVisibilityTextAreaLoads,
 			SortStructuralnames, StoredsettingsToComponents, SyncSliderWithTextArea, WriteLoadsToDocument, Segment2Arrow, Write_eta, Write_eta2, WriteValueToComponent;
@@ -28,18 +28,21 @@ NODEFunctions := module()
 
 	# warnings and error messages 	
 	Alert := proc(msg::string, warnings::table, level::integer)
-		description "Error and alert message handling";
-		uses Maplets[Examples];
-		local opts, dummy, j, warnings_;
-		
-		# alert level		
-		# 0...print TextArea component
-		# 1...INFORMATION: minor issue, display popup
-		# 2...WARNING: display popup warning, write to textarea
-		# 3...WARNING: calculation issue (eta > 1), write to textarea
-		# 4...ERROR: error message, write to textarea, 
-		# 5...CRITICAL ERROR:, write warning to text
-		#-2...WARNING: no display popup
+		description "Record a warning or error in the warnings table (CORE); display is NODEPresentation:-RenderAlert";
+		local opts, text, isnew;
+
+		# alert level
+		# 0...only refresh the warnings display, nothing recorded
+		# 1...Information: popup only, not recorded
+		# 2...Warning: popup, recorded
+		# 3...WARNING: calculation issue (eta > 1), popup, recorded
+		# 4...ERROR: error message, popup, recorded
+		# 5...CRITICAL ERROR: popup, recorded
+		#-2, -3...Warning / WARNING: recorded, no popup
+		#
+		# Backlog #8: this procedure only records. Popups and the
+		# TextArea_warnings display live in NODEPresentation and do nothing
+		# without a GUI (cmaple, Grasshopper bridge, suppress_gui).
 
 		if level = 1 then
 			opts := "Information"
@@ -51,60 +54,50 @@ NODEFunctions := module()
 			opts := "ERROR"
 		elif level = 5 then
 			opts := "CRITICAL ERROR"
+		else
+			opts := ""
 		end if;
 
-		# HEADLESS MODE: never render a dialog. Maplets popups DO render
-		# from cmaple on this setup (A_622 incident, 2026-11-25) - every
-		# popup is a live hang risk for pipe-connected runs. Level 1 is
-		# popup-only (no recording), so nothing is lost by returning
-		# early; levels > 1 and < 0 fall through to the recording block
-		# below so MASTERALARM/warnings propagation stays intact.
-		if NODEFunctions:-IsHeadless() and level > 0 then
-			return
+		text := cat(opts, ": ", msg);
+		isnew := evalb(level <> 0 and not member(text, convert(warnings, set)));
+
+		# record first (contract section 2.3), then display
+		if isnew and (level > 1 or level < 0) then
+			warnings[numelems(warnings) + 1] := text;
 		end if;
 
-		warnings_ := convert(WhateverYouNeed["warnings"], set);
+		NODEPresentation:-RenderAlert(msg, opts, level, isnew, warnings);
+		return NULL
+	end proc:
 
-		if level > 0 and member(cat(opts,": ", msg), warnings_) = false then
-			try
-				Maplets[Examples]:-Alert(msg, 'title'=opts);   # Alert pop up
-			catch:
-				NULL;   # headless cmaple: no GUI, pop up not possible
-			end try;
+
+	CheckCodeContext := proc(activesettings::table, warnings::table)::boolean;
+		description "Eurocode generation and national annex: fill in missing settings, refuse unsupported combinations";
+		# Backlog #12/#13. Settings are strings: generation "1" / "2", national_annex "NO", ...
+		# Files and sheets saved before the settings existed: 1st generation, Norwegian annex.
+		local supported, i;
+
+		supported := {["1", "NO"]};		# [generation, national annex]
+
+		if not assigned(activesettings["generation"]) then
+			activesettings["generation"] := "1"
 		end if;
-		
-		if level > 1 or level < 0 then
-			# only if warning is new, take it into account		
-			if member(cat(opts,": ", msg), warnings_) = false then
-				warnings[numelems(warnings) + 1] := cat(opts,": ", msg);
+		if not assigned(activesettings["national_annex"]) then
+			activesettings["national_annex"] := "NO"
+		end if;
+		for i in ["generation", "national_annex"] do
+			if not type(activesettings[i], 'string') then
+				activesettings[i] := convert(activesettings[i], 'string')
 			end if;
+		end do;
+
+		if member([activesettings["generation"], activesettings["national_annex"]], supported) then
+			return true
 		end if;
 
-		if level <> 1 and ComponentExists("TextArea_warnings") then
-			# print to Textarea component
-			dummy := "";
-			for j in indices(warnings, 'nolist') do
-				if dummy = "" then
-					dummy := warnings[j]
-				else
-					dummy := cat(dummy, ", ", warnings[j])
-				end if;
-			end do;
-
-			if SearchText("CRITICAL ERROR", dummy) > 0 then
-				SetProperty("TextArea_warnings", 'fontcolor', "Red");
-			elif SearchText("ERROR", dummy) > 0 then
-				SetProperty("TextArea_warnings", 'fontcolor', "OrangeRed");
-			elif SearchText("WARNING", dummy) > 0 then
-				SetProperty("TextArea_warnings", 'fontcolor', "Purple");
-			elif SearchText("Warning", dummy) > 0 then
-				SetProperty("TextArea_warnings", 'fontcolor', "Violet");
-			else
-				SetProperty("TextArea_warnings", 'fontcolor', "Black");
-			end if;
-
-			SetProperty("TextArea_warnings", 'value', dummy);
-		end if;
+		Alert(cat("Eurocode generation ", activesettings["generation"], " with national annex ", activesettings["national_annex"],
+			" is not supported. Supported: generation 1 with national annex NO"), warnings, 5);
+		return false
 	end proc:
 
 
@@ -297,8 +290,8 @@ NODEFunctions := module()
 		warnings := WhateverYouNeed["warnings"];
 
 		# NS-EN 1990, tabell NA.A1.2(A)
-		gamma_G := 1.35;
-		gamma_Q := 1.5;
+		gamma_G := NODELoadsAnnex:-Value("EN 1990", "gamma_G", "Loads", WhateverYouNeed);
+		gamma_Q := NODELoadsAnnex:-Value("EN 1990", "gamma_Q", "Loads", WhateverYouNeed);
 
 		if ComponentExists("TextArea_gamma_G") then
 			SetProperty("TextArea_gamma_G", 'value', gamma_G)
@@ -489,26 +482,38 @@ NODEFunctions := module()
 
 
 	disableTextAreaEtaMax := proc(WhateverYouNeed::table)
-		description "Disable TextArea for etamax, showing that results are not updated";
-		local dummy;
+		description "Grey out all envelope (max) utilization fields: they no longer match the current input";
+		local keys, k, c;
 
-		if type(WhateverYouNeed["results"]["etamax"], table) then
-			
-			for dummy in indices(WhateverYouNeed["results"]["eta"], 'nolist') do			# need to use eta indices, as etamax probably are not calculated yet
-				
-				if ComponentExists(cat("TextArea_eta", dummy, "_max")) then
-					SetProperty(cat("TextArea_eta", dummy, "_max"), 'enabled', "false");							
-				end if;
-				
-			end do;
-
-		else
-			
-			if ComponentExists("TextArea_etamax") then
-				SetProperty("TextArea_etamax", 'enabled', "false");
-			end if;
-			
+		if not NODEPresentation:-GuiActive() then		# nothing to grey out without a GUI
+			return NULL
 		end if;
+
+		# Field names are cat("TextArea_eta", key, "_max"). The stored envelope may already be
+		# reset (e.g. after XML import) while the sheet still shows the old values, so also use
+		# the known field keys of the sheets (NODETimber.maple, 2026-12-13) and the current eta keys.
+		keys := {"62net", "812", "814", "832", "833", "AnnexA", "BoltSteel", "FaxR", "Ft90",
+			"tau_corner", "tau_efd", "tau_max", "max"};
+		if type(WhateverYouNeed["results"]["etamax"], table) then
+			keys := keys union {indices(WhateverYouNeed["results"]["etamax"], 'nolist')}
+		end if;
+		if type(WhateverYouNeed["results"]["eta"], table) then
+			keys := keys union {indices(WhateverYouNeed["results"]["eta"], 'nolist')}
+		end if;
+
+		for k in keys do
+			c := cat("TextArea_eta", k, "_max");
+			if ComponentExists(c) then
+				SetProperty(c, 'enabled', "false")
+			end if;
+		end do;
+
+		# TextArea_etamax: CalculateAllLoadcases re-enables it only when etamax is not a table,
+		# so grey it out only in that case (otherwise it would stay grey for good)
+		if not type(WhateverYouNeed["results"]["etamax"], table) and ComponentExists("TextArea_etamax") then
+			SetProperty("TextArea_etamax", 'enabled', "false");
+		end if;
+		return NULL
 	end proc: 
 
 
@@ -718,6 +723,10 @@ NODEFunctions := module()
 		description "Highlite detailed results";
 		local dummy, i, fillcolor;
 
+		if not NODEPresentation:-GuiActive() then		# colours only; nothing to do without a GUI
+			return NULL
+		end if;
+
 		if action = "highlight" then 
 			fillcolor := "Gold"
 		elif action = "deactivate" then
@@ -894,14 +903,21 @@ NODEFunctions := module()
 		var_loadvariables := {"alpha", "F_axGk", "F_axQk", "F_xGk", "F_xQk", "F_hGk", "F_hQk", "F_vGk", "F_vQk", "V_zGk", "V_zQk", "V_yGk", "V_yQk", "M_yGk", "M_yQk", "M_zGk", "M_zQk", "M_tGk", "M_tQk",
 								"F_axd", "F_xd", "F_hd", "F_vd", "V_yd", "V_zd", "M_yd", "M_zd", "M_td", "loadcenter_x", "loadcenter_y"};
 		
-		for i in var_loadvariables do
+		# loadvariables, based on existence of Components; headless mode
+		# (no GUI): take the full list - the detection loop would find no
+		# components and leave the set empty, and XMLRead/isNumericVariable
+		# would then import every loadcase field as an unparsed string.
+		if assigned(WhateverYouNeed["headless"]) and WhateverYouNeed["headless"] = true then
+			loadvariables := var_loadvariables;
+		else
+			loadvariables := {};
+			for i in var_loadvariables do
+				if ComponentExists(cat("TextArea_", i)) or ComponentExists(cat("Slider_", i)) or ComponentExists(cat("ComboBox_", i)) then
+					loadvariables := loadvariables union {i};
+				end if;
+			end do;
+		end if;
 
-			if ComponentExists(cat("TextArea_", i)) or ComponentExists(cat("Slider_", i)) or ComponentExists(cat("ComboBox_", i)) then
-				loadvariables := loadvariables union {i};
-			end if;
-
-		end do;
-		
 		# clear warnings Textfield
 		Alert("", warnings, 0);		# NODEFunction: message, warnings, level
 
@@ -919,7 +935,15 @@ NODEFunctions := module()
 		calculations["loadvariables"] := loadvariables;
 		calculations["suppress_gui"] := false;
 		calculations["calculatingAllLoadcases"] := false;
-		calculations["code"] := "norwegian";
+
+		# default generation and national annex; after restore and XML import
+		# StoredsettingsToComponents writes the stored values to the same fields
+		CheckCodeContext(activesettings, warnings);
+		for i in ["generation", "national_annex"] do
+			if ComponentExists(cat("TextArea_", i)) then
+				SetProperty(cat("TextArea_", i), 'value', activesettings[i])
+			end if;
+		end do;
 
 		results["eta"] := eta;		
 		results["usedcode"] := usedcode;
@@ -1170,22 +1194,9 @@ NODEFunctions := module()
 
 	end proc:
 
-	PrintAlert := proc(warnings::table)	
-		local dummy, j;
-
-		dummy := "";
-
-		if ComponentExists("TextArea_warnings") then
-			for j in indices(warnings, 'nolist') do
-				if dummy = "" then
-					dummy := warnings[j]
-				else
-					dummy := cat(dummy, ", ", warnings[j])
-				end if;
-			end do;
-		
-			SetProperty("TextArea_warnings", 'value', dummy);		
-		end if;
+	PrintAlert := proc(warnings::table)
+		description "Forwarder: warnings display moved to NODEPresentation (backlog #8)";
+		NODEPresentation:-RenderWarnings(warnings)
 	end proc:
 
 	# check ?
@@ -2441,128 +2452,9 @@ NODEFunctions := module()
 
 
 	WriteValueToComponent := proc(compvariable::string, b, check_calculations::set)
-		description "Find component we could write our value to";
-		uses ListTools;
-		local foundvalue, upd_check_calculations, componentvalue, checkvar;
-
-		# no need to slow down calculations with updating components, when not required
-		if WhateverYouNeed["calculations"]["suppress_gui"] = true then 
-			return check_calculations
-		end if;
-
-		if member("nocheck", check_calculations) then
-			checkvar := false
-		else
-			checkvar := true
-		end if;
-
-		if checkvar and evalb(compvariable in check_calculations) = false then		# variable is not in list of predefined, needed variables for calculation, etc.
-			return check_calculations
-		end if;
-
-		upd_check_calculations := check_calculations;
-
-		componentvalue := b;		# need to copy that to a local variable, as we need to strip value of units
-
-		# 2025-09-21, add MathContainer check before rest
-		if ComponentExists(cat("MathContainer_", compvariable)) then
-
-			SetProperty(cat("MathContainer_", compvariable), 'value', componentvalue);
-
-		else
-
-			if type(componentvalue, 'with_unit') then
-				componentvalue := ConvertUnitfree(compvariable, componentvalue, WhateverYouNeed)
-			end if;
-		
-			if ComponentExists(cat("TextArea_", compvariable)) then
-				if componentvalue = "false" or componentvalue = false then
-					SetProperty(cat("TextArea_", compvariable), 'enabled', "false");
-				else
-					SetProperty(cat("TextArea_", compvariable), 'value', componentvalue);
-					SyncSliderWithTextArea(compvariable)		# there could be a slider to be adjusted as well
-				end if;
-				if checkvar then
-					upd_check_calculations := upd_check_calculations minus {compvariable};
-				end if;
-
-			# ComboBox with predefined values
-			elif ComponentExists(cat("ComboBox_", compvariable)) then
-				foundvalue := ListTools:-Search(convert(componentvalue, string), DocumentTools:-GetProperty(cat("ComboBox_", compvariable), 'itemList'));		# need to convert to string
-				if foundvalue > 0 then
-					SetProperty(cat("ComboBox_", compvariable), 'enabled', "true");
-					SetProperty(cat("ComboBox_", compvariable), 'selectedindex', foundvalue - 1);
-					if checkvar then
-						upd_check_calculations := upd_check_calculations minus {compvariable};
-					end if;
-				else
-					if componentvalue = "false" or componentvalue = false then
-						SetProperty(cat("ComboBox_", compvariable), 'enabled', "false");
-						if checkvar then
-							upd_check_calculations := upd_check_calculations minus {compvariable};
-						end if;
-					elif checkvar then
-						Alert(cat("ComboBox_", compvariable, ": no value found ", componentvalue), table(), 1)
-					end if;
-				end if;
-
-			elif ComponentExists(cat("CheckBox_", compvariable)) then
-				SetProperty(cat("CheckBox_", compvariable), 'value', componentvalue);
-				if checkvar then
-					upd_check_calculations := upd_check_calculations minus {compvariable};
-				end if;
-
-			# contrary to other fields, slider values must be numeric, not string!
-			elif ComponentExists(cat("Slider_", compvariable)) then
-				if type(componentvalue, string) and isNumericValue(componentvalue) then
-					SetProperty(cat("Slider_", compvariable), 'value', parse(componentvalue))
-				elif type(componentvalue, numeric) then
-					SetProperty(cat("Slider_", compvariable), 'value', componentvalue)
-				elif type(componentvalue, 'with_unit') then
-					SetProperty(cat("Slider_", compvariable), 'value', ConvertUnitfree(compvariable, componentvalue, WhateverYouNeed))
-				else
-					Alert("Can't set value to slider component", table(), 1)
-				end if;
-				if checkvar then
-					upd_check_calculations := upd_check_calculations minus {compvariable};
-				end if;
-
-			elif ComponentExists(compvariable) then			# some variables are defined with componentsettings
-				if searchtext("ComboBox", compvariable) = 1 then
-					foundvalue := ListTools:-Search(componentvalue, DocumentTools:-GetProperty(compvariable, 'itemList'));
-					if foundvalue > 0 then
-						SetProperty(compvariable, 'enabled', "true");
-						SetProperty(compvariable, 'selectedindex', foundvalue - 1);
-						if checkvar then
-							upd_check_calculations := upd_check_calculations minus {compvariable};
-						end if;
-					else
-						if componentvalue = "false" or componentvalue = false then
-							DocumentTools:-SetProperty(compvariable, 'enabled', "false");
-							if checkvar then
-								upd_check_calculations := upd_check_calculations minus {compvariable};
-							end if;
-						elif checkvar then
-							Alert(cat(compvariable, ": value not found ", componentvalue), table(), 1)
-						end if;
-					end if;
-				elif searchtext("CheckBox", compvariable) = 1 then
-					DocumentTools:-SetProperty(compvariable, 'value', componentvalue);
-					if checkvar then
-						upd_check_calculations := upd_check_calculations minus {compvariable};
-					end if;
-				elif checkvar then
-					Alert(cat("No component found for ", compvariable), table(), 1)
-				end if
-			
-			else
-				if componentvalue <> "" and checkvar then
-					Alert(cat("No component found for ", compvariable), table(), 1)
-				end if;
-			end if;
-		end if;
-
-		return upd_check_calculations
+		description "Forwarder: moved to NODEPresentation (Architecture Contract backlog #2)";
+		# Kept so existing callers (uses NODEFunctions) need no change.
+		return NODEPresentation:-WriteValueToComponent(compvariable, b, check_calculations)
 	end proc:
 
 end module:

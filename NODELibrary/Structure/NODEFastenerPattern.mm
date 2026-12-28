@@ -35,10 +35,10 @@ NODEFastenerPattern := module()
 	option package;
 	uses NODEFunctions, DocumentTools, Units[Simple];
 	
-	export CalculateForcesInConnection, SetComponentsCriticalLoadcase, SetVisibilityFastenerPattern, ModifyFastenerPattern, PlotResults, BeamsideForceDirection;
+	export CalculateConnectionGeometry, CalculateForcesInConnection, SetComponentsCriticalLoadcase, SetVisibilityFastenerPattern, ModifyFastenerPattern, PlotResults, BeamsideForceDirection;
 
-	local GetPointlist, PointlistByGrid, PointlistByCircle, PointlistByText, PointlistRotate, PointlistGetCenter, EccentricMoment, ForcesInPoint, PointlistGeta12, 
-			GetNumberOfFastenerDefinitions, maxFIndexFastener, PointlistRemoveDuplicates, calculate_a, BlockShearPath, CheckPointInPolygon;
+	local BuildConnectionGeometry, GetPointlist, PointlistByGrid, PointlistByCircle, PointlistByText, PointlistRotate, PointlistGetCenter, EccentricMoment, ForcesInPoint, PointlistGeta12, 
+			GetNumberOfFastenerDefinitions, maxFIndexFastener, PointlistRemoveDuplicates, calculate_a_compute, calculate_a_render, calculate_a_writecomponents, BlockShearPath, CheckPointInPolygon;
 
 	# Calculation of forces in fasteners in layout
 	# ============================================
@@ -116,7 +116,7 @@ NODEFastenerPattern := module()
 		distance := WhateverYouNeed["calculatedvalues"]["distance"];	
 		d_ := ConvertUnitfree("fastener_d", structure["fastener"]["fastener_d"], WhateverYouNeed);	# could d_ be false?
 
-		dist := distance["dist"]; 		# calculated in NODEFastenerPattern:-calculate_a
+		dist := distance["dist"]; 		# calculated in NODEFastenerPattern:-calculate_a_compute
 		segments := distance["segments"];
 		lvmax := 0;
 		llmin := 0;
@@ -259,20 +259,28 @@ NODEFastenerPattern := module()
 	end proc:
 
 
-	calculate_a := proc(WhateverYouNeed::table)			# calculate a-values according to EC5
-		description "Calculate a-values for timber constructions";
+	# calculate_a_compute / calculate_a_render
+	# Architecture Contract section 2.3, migration backlog item #1.
+	# calculate_a_compute is CORE: it only calculates and stores into
+	# WhateverYouNeed["calculatedvalues"]["distance"]. It never draws and never
+	# touches GUI components. For the drawing it stores plain data in
+	# distance["render"][<key>] = [startpoint coords, endpoint coords, label text, rotation (rad)],
+	# with <key> = "a1<beamindex>" ... "a4<beamindex>".
+	# calculate_a_render (PRESENTATION) turns that data into plot annotations,
+	# and calculate_a_writecomponents (PRESENTATION) writes the a-values to the sheet.
+	calculate_a_compute := proc(WhateverYouNeed::table)			# calculate a-values according to EC5
+		description "Calculate a-values for timber constructions (CORE, headless-safe)";
 		local i, j, fastenerPointlist, beamBoundarylines, beamBoundaryline, k, dist, dummy, dummy1, beamside, beamindex, warnings, distance, intPointL, intPointR, intPointS, intPointE, a1min, a2min,
-			segmentlist, segments, segm1, segm2, segm3, segm4, a1distance, a2distance, annotation1, annotation2, annotation3, annotation4, annotations, alpha_, parline,
+			segments, a1distance, a2distance, alpha_, parline, renderData,
 			a1_FastenersInRow, a1_row, a1_nFastenersInRow, a2_FastenersInColumn, a2_column, a2_nFastenersInColumn, distanceOfInterest;
 
 		warnings := WhateverYouNeed["warnings"];
 		beamBoundarylines := WhateverYouNeed["calculatedvalues"]["graphicsElements"]["beamBoundarylines"];
 		fastenerPointlist := WhateverYouNeed["calculatedvalues"]["graphicsElements"]["fastenerPointlist"];
 
-		dist := table();		
+		dist := table();
 		segments := table();
-		segmentlist := [];
-		annotations := {};
+		renderData := table();		# drawing data for calculate_a_render
 		a1_FastenersInRow := table();		# indexed table of a1_row elements
 		a1_nFastenersInRow := table();		# number of fasteners in row
 		a2_FastenersInColumn := table();	# indexed table of a2_column elements
@@ -285,7 +293,8 @@ NODEFastenerPattern := module()
 		# store calculated distance and segment
 		distance["dist"] := dist;
 		distance["segments"] := segments;
-		
+		distance["render"] := renderData;
+
 		# a1_row := {};	
 		# all fasteners in a specific row
 
@@ -371,28 +380,15 @@ NODEFastenerPattern := module()
 					if assigned(distance[cat("a4", beamindex)]) = false or convert(distance[cat("a4", beamindex)], 'unit_free') > min(evalf(dist[intPointL]), evalf(dist[intPointR])) then						
 						distance[cat("a4", beamindex)] := min(evalf(dist[intPointL]), evalf(dist[intPointR])) * Unit('mm');
 						if evalf(dist[intPointL]) < evalf(dist[intPointR]) then
-							segm4 := geometry:-segment(parse(cat("a4", beamindex)), op(segments[intPointL]));
-							
+							dummy := segments[intPointL]
 						else
-							segm4 := geometry:-segment(parse(cat("a4", beamindex)), op(segments[intPointR]));
+							dummy := segments[intPointR]
 						end if;
 						dummy1 := cat("a4", beamindex, "=", convert(round(convert(distance[cat("a4", beamindex)], 'unit_free')), string), "mm");
-						annotation4 := plots:-textplot([op(geometry:-coordinates(geometry:-midpoint(parse(cat("a4", beamindex, "M")), segm4))) , dummy1],
-								'align' = {'above', 'right'}, 'color' = "Blue", 'rotation' = alpha_);
-					end if;	
-	#				end if;					
+						renderData[cat("a4", beamindex)] := [geometry:-coordinates(dummy[1]), geometry:-coordinates(dummy[2]), dummy1, alpha_];
+					end if;
+	#				end if;
 				end do;
-				
-				if distance[cat("a4", beamindex)] <> 0 then
-					# segmentlist := [op(segmentlist), segm4('color' = "DarkGrey")];
-					try
-						geometry:-DefinedAs(segm4)
-					catch "wrong type of argument":
-						Alert("wrong type of argument, variable segm4: ", warnings, 5);
-						DEBUG();
-					end try;
-					annotations := annotations union {annotation4, Segment2Arrow(segm4)}
-				end if;
 
 			# a3: checking start and end sides
 			elif beamside = "S" then		
@@ -412,26 +408,20 @@ NODEFastenerPattern := module()
 					if assigned(distance[cat("a3", beamindex)]) = false or convert(distance[cat("a3", beamindex)], 'unit_free') > min(evalf(dist[intPointS]), evalf(dist[intPointE])) then						
 						distance[cat("a3", beamindex)] := min(evalf(dist[intPointS]), evalf(dist[intPointE])) * Unit('mm');
 						if evalf(dist[intPointS]) < evalf(dist[intPointE]) then
-							segm3 := geometry:-segment(parse(cat("a3", beamindex)), op(segments[intPointS]));
+							dummy := segments[intPointS];
 							distance[cat("a3", beamindex, "side")] := "S"		# need to store which side has shortest distance for calculation of block shear
-							
+
 						else
-							segm3 := geometry:-segment(parse(cat("a3", beamindex)), op(segments[intPointE]));
+							dummy := segments[intPointE];
 							distance[cat("a3", beamindex, "side")] := "E"		# need to store which side has shortest distance for calculation of block shear
 						end if;
 						dummy1 := cat("a3", beamindex, "=", convert(round(convert(distance[cat("a3", beamindex)], 'unit_free')), string), "mm");
-						annotation3 := plots:-textplot([op(geometry:-coordinates(geometry:-midpoint(parse(cat("a3", beamindex, "M")), segm3))) , dummy1],
-								'align' = {'above', 'right'}, 'color' = "Blue", 'rotation' = alpha_);
-					end if;	
+						renderData[cat("a3", beamindex)] := [geometry:-coordinates(dummy[1]), geometry:-coordinates(dummy[2]), dummy1, alpha_];
+					end if;
 
-	#				end if;					
+	#				end if;
 
 				end do;
-				
-				if distance[cat("a3", beamindex)] <> 0 then
-					# segmentlist := [op(segmentlist), segm3('color' = "DarkGrey")];
-					annotations := annotations union {annotation3, Segment2Arrow(segm3)}
-				end if;
 								
 			end if;
 			
@@ -516,10 +506,8 @@ NODEFastenerPattern := module()
 									
 								distance[cat("a1", beamindex)] := a1distance * Unit('mm');
 								distance[cat("a1", beamindex, "_fastener")] := {i, k};
-								segm1 := geometry:-segment(parse(cat("a1", beamindex)), fastenerPointlist[i], parse(cat("a1_", beamBoundaryline, i, k)));
 								dummy1 := cat("a1", beamindex, "=", convert(round(convert(distance[cat("a1", beamindex)], 'unit_free')), string), "mm");
-								annotation1 := plots:-textplot([op(geometry:-coordinates(geometry:-midpoint(parse(cat("a1", beamindex, "M")), segm1))) , dummy1],
-										'align' = {'above', 'right'}, 'color' = "Blue", 'rotation' = alpha_);
+								renderData[cat("a1", beamindex)] := [geometry:-coordinates(fastenerPointlist[i]), geometry:-coordinates(parse(cat("a1_", beamBoundaryline, i, k))), dummy1, alpha_];
 
 							# add point to list of points which have minimum distance to another point
 							elif convert(distance[cat("a1", beamindex)], 'unit_free') = a1distance then
@@ -547,10 +535,8 @@ NODEFastenerPattern := module()
 									
 								distance[cat("a2", beamindex)] := a2distance * Unit('mm');
 								distance[cat("a2", beamindex, "_fastener")] := {i, k};
-								segm2 := geometry:-segment(parse(cat("a2", beamindex)), fastenerPointlist[k], parse(cat("a1_", beamBoundaryline, i, k)));
 								dummy1 := cat("a2", beamindex, "=", convert(round(convert(distance[cat("a2", beamindex)], 'unit_free')), string), "mm");
-								annotation2 := plots:-textplot([op(geometry:-coordinates(geometry:-midpoint(parse(cat("a2", beamindex, "M")), segm2))) , dummy1],
-										'align' = {'above', 'right'}, 'color' = "Blue", 'rotation' = alpha_);
+								renderData[cat("a2", beamindex)] := [geometry:-coordinates(fastenerPointlist[k]), geometry:-coordinates(parse(cat("a1_", beamBoundaryline, i, k))), dummy1, alpha_];
 
 							# add point to list of points which have minimum distance to another point
 							elif convert(distance[cat("a2", beamindex)], 'unit_free') = a2distance then
@@ -565,18 +551,7 @@ NODEFastenerPattern := module()
 					a2_FastenersInColumn[cat(beamindex, i)] := a2_column;
 									
 				end do;	# fastenerpointlist
-
-				# graphics annotations
-				if assigned(distance[cat("a1", beamindex)]) and distance[cat("a1", beamindex)] <> 0 then
-					# segmentlist := [op(segmentlist), segm1('color' = "DarkGrey")];
-					annotations := annotations union {annotation1, Segment2Arrow(segm1)}
-				end if;
-
-				if assigned(distance[cat("a2", beamindex)]) and distance[cat("a2", beamindex)] <> 0 then
-					# segmentlist := [op(segmentlist), segm2('color' = "DarkGrey")];
-					annotations := annotations union {annotation2, Segment2Arrow(segm2)}
-				end if;				
-			end if;			
+			end if;		
 			
 		end do; # beamboundaryline
 
@@ -772,25 +747,68 @@ NODEFastenerPattern := module()
 		distance["h_e"] := h_e;					# calculated distance h_e
 		distance["h_e_index"] := h_e_index;			# row index of h_e row
 
-		# write calculated values to document
-		if WhateverYouNeed["calculations"]["suppress_gui"] = false then
-			for i in {"1", "2", "steel"} do		# beams
-				for k in {"1", "2", "3", "4"} do	# distance
-					dummy := cat("a", k, i);
-					if ComponentExists(cat("TextArea_", dummy)) and GetProperty(cat("TextArea_", dummy), 'enabled') = "true" then
-						if assigned(WhateverYouNeed["calculatedvalues"]["distance"][dummy]) then
-							SetProperty(cat("TextArea_", dummy), 'visible', "true");
-							SetProperty(cat("TextArea_", dummy), 'value', round(convert(WhateverYouNeed["calculatedvalues"]["distance"][dummy], 'unit_free')))
-						else
-							SetProperty(cat("TextArea_", dummy), 'visible', "false")
-						end if;				
-					end if;
-				end do;			
-			end do;
+		return NULL		# all results are stored in WhateverYouNeed["calculatedvalues"]["distance"]
+	end proc:
+
+
+	calculate_a_render := proc(WhateverYouNeed::table)::set;
+		description "Build plot annotations for a-values from data stored by calculate_a_compute (PRESENTATION)";
+		local distance, renderData, key, rec, annotations, pStart, pEnd, segm, midpoint;
+
+		if WhateverYouNeed["calculations"]["suppress_gui"] <> false then
+			return {}
 		end if;
 
-		#check 		
+		annotations := {};
+		distance := WhateverYouNeed["calculatedvalues"]["distance"];
+
+		if not assigned(distance["render"]) then
+			return annotations
+		end if;
+		renderData := distance["render"];
+
+		for key in indices(renderData, 'nolist') do
+			# only draw a-values that exist and are not zero (same rule as before the split)
+			if assigned(distance[key]) and distance[key] <> 0 then
+				rec := renderData[key];		# [start coords, end coords, label, rotation]
+				geometry:-point(pStart, rec[1]);
+				geometry:-point(pEnd, rec[2]);
+				geometry:-segment(segm, pStart, pEnd);
+				midpoint := (rec[1] + rec[2]) / 2;
+				annotations := annotations union {
+					plots:-textplot([op(midpoint), rec[3]], 'align' = {'above', 'right'}, 'color' = "Blue", 'rotation' = rec[4]),
+					Segment2Arrow(segm)
+				}
+			end if;
+		end do;
+
 		return annotations
+	end proc:
+
+
+	calculate_a_writecomponents := proc(WhateverYouNeed::table)
+		description "Write calculated a-values to the sheet's TextArea components (PRESENTATION)";
+		local i, k, dummy;
+
+		if WhateverYouNeed["calculations"]["suppress_gui"] <> false then
+			return NULL
+		end if;
+
+		for i in {"1", "2", "steel"} do		# beams
+			for k in {"1", "2", "3", "4"} do	# distance
+				dummy := cat("a", k, i);
+				if ComponentExists(cat("TextArea_", dummy)) and GetProperty(cat("TextArea_", dummy), 'enabled') = "true" then
+					if assigned(WhateverYouNeed["calculatedvalues"]["distance"][dummy]) then
+						SetProperty(cat("TextArea_", dummy), 'visible', "true");
+						SetProperty(cat("TextArea_", dummy), 'value', round(convert(WhateverYouNeed["calculatedvalues"]["distance"][dummy], 'unit_free')))
+					else
+						SetProperty(cat("TextArea_", dummy), 'visible', "false")
+					end if;
+				end if;
+			end do;
+		end do;
+
+		return NULL
 	end proc:
 
 
@@ -808,10 +826,7 @@ NODEFastenerPattern := module()
 
 		FastenerGroup := table();
 
-		EnableComponentsmaxF("deactivate");
-
 		# calculate forces on fasteners, get index of fastener with largest force
-
 		# fastener pattern, calculation of fastener coordinates
 		
 		layout, pointList := GetPointlist(WhateverYouNeed);	# returns list of points
@@ -849,6 +864,8 @@ NODEFastenerPattern := module()
 				
 		WhateverYouNeed["results"]["FastenerGroup"] := FastenerGroup;	
 			
+		WhateverYouNeed["results"]["FastenerGroup"] := FastenerGroup;		# store before render (contract §2.3, backlog #7)
+
 		# write out calculated values
 		if WhateverYouNeed["calculations"]["suppress_gui"] = false then
 
@@ -873,7 +890,6 @@ NODEFastenerPattern := module()
 
 		# SetComponentsCriticalLoadcase("deactivate", WhateverYouNeed); # 
 
-		WhateverYouNeed["results"]["FastenerGroup"] := FastenerGroup;
 	end proc:
 
 
@@ -1032,10 +1048,37 @@ NODEFastenerPattern := module()
 	end proc:
 
 
-	# reads fastener definitions and calculates coordinates of points
+	# ============================================================================
+	# GetPointlist - headless branch, REV 2 (type-tolerant)
+	# ============================================================================
+	# REV 2 change: the first headless run proved the imported pattern table
+	# holds MIXED types - XMLRead's isNumericVariable covers pattern
+	# attribute names, so e.g. center_x1 = '-144' arrives ALREADY PARSED as
+	# integer -144. Rev 1's unconditional parse() double-parsed and died
+	# with "parse received -144 (integer)". Rev 2 normalizes:
+	#   tonum(v) - parse if string, pass through if already numeric
+	#   tostr(v) - keep if string, convert if numeric (for layout stores,
+	#             which hold strings in the GUI branch)
+	#
+	# OPEN QUESTION (inspect before trusting grids): if isNumericVariable
+	# also covers grid_x/grid_y, then '2*60' was imported as 120 - the
+	# n*spacing notation is LOST in the table, and tostr yields "120",
+	# not "2*60". Check with the PROBE|patterns| dump:
+	#   printf("PROBE|patterns|%a\n",
+	#       eval(WhateverYouNeed["calculations"]["structure"]["FastenerPatterns"])):
+	# If grids arrive parsed, the fix is either in XMLRead's numeric list
+	# (exclude grid_* so the raw string survives) or a reconstruction rule
+	# here - decide after seeing the dump. This also affects the
+	# INTERACTIVE import path, which pushes the same parsed values back
+	# into the TextAreas.
+	#
+	# Interactive branch: byte-identical to original.
+	# ============================================================================
+
 	GetPointlist := proc(WhateverYouNeed::table)
 		description "Calculate coordinates of points";
-		local calculations, activesettings, PointList, center, grid, alpha, dia, number, i, dummy, layout, warnings;
+		local calculations, activesettings, PointList, center, grid, alpha, dia, number, i, dummy, layout, warnings,
+			fps, pat, typ, tonum, tostr;
 
 		calculations := WhateverYouNeed["calculations"];	
 		activesettings := calculations["activesettings"];	
@@ -1044,85 +1087,187 @@ NODEFastenerPattern := module()
 		PointList := [];		# list of points
 		layout := table();
 
-		layout["FastenerPatternUnits"] := GetProperty("ComboBox_FastenerPatternUnits", value);
-		layout["reactionforces"] := GetProperty("CheckBox_reactionforces", value);
-		activesettings["activeFastenerPattern"] := GetProperty("ComboBox_FastenerPatterns", value);
+		# type normalizers: the imported pattern table is MIXED -
+		# XMLRead parses attributes covered by isNumericVariable
+		# (center_x1 = -144 as integer), leaves others as strings
+		tonum := proc(v)
+			if type(v, 'string') then parse(v) else v end if
+		end proc:
+		tostr := proc(v)
+			if type(v, 'string') then v else convert(v, 'string') end if
+		end proc:
 
-		# read FastenerPatterns
-		for i from 1 to GetNumberOfFastenerDefinitions() do
+		if assigned(WhateverYouNeed["headless"]) and WhateverYouNeed["headless"] = true then
 
-			layout[cat("FastenerPatternType", i)] := GetProperty(cat("ComboBox_FastenerPatternType", i), value);
+			# ----------------------------------------------------------------
+			# HEADLESS: pattern definitions from the imported structure table
+			# ----------------------------------------------------------------
+			fps := calculations["structure"]["FastenerPatterns"];
+			if not assigned(fps[activesettings["activeFastenerPattern"]]) then
+				Alert(cat("Headless: active pattern <", activesettings["activeFastenerPattern"],
+					"> not found in structure FastenerPatterns"), warnings, 4);
+				return layout, PointList
+			end if;
+			pat := fps[activesettings["activeFastenerPattern"]];
 
-			# we do allow for mixed definitions now, so need to reset things after each run
-			center := [];
-			grid := [];
-			alpha := [];
-			dia := [];
-			number := [];
+			layout["FastenerPatternUnits"] := tostr(pat["FastenerPatternUnits"]);
+			layout["reactionforces"] := tostr(pat["reactionforces"]);
+			layout["FastenerPatternCoordinates"] := tostr(pat["FastenerPatternCoordinates"]);
 
-			if GetProperty(cat("ComboBox_FastenerPatternType", i), 'enabled') = "true" then		# should always be true now
-							
-				if layout[cat("FastenerPatternType", i)] = "grid" then
+			for i from 1 while assigned(pat[cat("FastenerPatternType", i)]) do
+				typ := tostr(pat[cat("FastenerPatternType", i)]);
 
-					dummy := [parse(GetProperty(cat("TextArea_center_x", i), value)), parse(GetProperty(cat("TextArea_center_y", i), value))];
-					layout[cat("center_x",i)] := GetProperty(cat("TextArea_center_x", i), value);
-					layout[cat("center_y",i)] := GetProperty(cat("TextArea_center_y", i), value);
-					center := [op(center), dummy];
+				# mixed definitions: reset per slot, as the GUI branch does
+				center := [];
+				grid := [];
+				alpha := [];
+				dia := [];
+				number := [];
 
-					dummy := [GetProperty(cat("TextArea_grid_x", i), value), GetProperty(cat("TextArea_grid_y", i), value)];
-					layout[cat("grid_x",i)] := GetProperty(cat("TextArea_grid_x", i), value);
-					layout[cat("grid_y",i)] := GetProperty(cat("TextArea_grid_y", i), value);
-					grid := [op(grid), dummy];
+				if typ = "grid" then
 
-					dummy := [parse(GetProperty(cat("TextArea_grid_alpha_1", i), value)), parse(GetProperty(cat("TextArea_grid_alpha_2", i), value))];
-					layout[cat("grid_alpha_1",i)] := GetProperty(cat("TextArea_grid_alpha_1", i), value);
-					layout[cat("grid_alpha_2",i)] := GetProperty(cat("TextArea_grid_alpha_2", i), value);
-					alpha := [op(alpha), dummy];
+					layout[cat("FastenerPatternType", i)] := typ;
+					layout[cat("center_x", i)] := tostr(pat[cat("center_x", i)]);
+					layout[cat("center_y", i)] := tostr(pat[cat("center_y", i)]);
+					center := [op(center), [tonum(pat[cat("center_x", i)]), tonum(pat[cat("center_y", i)])]];
 
-					PointList := [op(PointList), op(PointlistByGrid(center, grid, alpha, warnings))]	# merge 2 lists?
-				
-				elif layout[cat("FastenerPatternType", i)] = "radial" then
+					# grid values: STRING form, as the GUI branch passes them.
+					# CAUTION: if the import already parsed '2*60' to 120, this
+					# yields "120" - see the OPEN QUESTION in the header.
+					layout[cat("grid_x", i)] := tostr(pat[cat("grid_x", i)]);
+					layout[cat("grid_y", i)] := tostr(pat[cat("grid_y", i)]);
+					grid := [op(grid), [tostr(pat[cat("grid_x", i)]), tostr(pat[cat("grid_y", i)])]];
 
-					dummy := [parse(GetProperty(cat("TextArea_center_x", i), value)), parse(GetProperty(cat("TextArea_center_y", i), value))];
-					layout[cat("center_x",i)] := GetProperty(cat("TextArea_center_x", i), value);
-					layout[cat("center_y",i)] := GetProperty(cat("TextArea_center_y", i), value);
-					center := [op(center), dummy];
-				
-					dummy := parse(GetProperty(cat("TextArea_radial_diameter", i), value));
-					layout[cat("radial_diameter",i)] := GetProperty(cat("TextArea_radial_diameter", i), value);
-					dia := [op(dia), dummy];
+					layout[cat("grid_alpha_1", i)] := tostr(pat[cat("grid_alpha_1", i)]);
+					layout[cat("grid_alpha_2", i)] := tostr(pat[cat("grid_alpha_2", i)]);
+					alpha := [op(alpha), [tonum(pat[cat("grid_alpha_1", i)]), tonum(pat[cat("grid_alpha_2", i)])]];
 
-					dummy := parse(GetProperty(cat("TextArea_radial_items", i), value));
-					layout[cat("radial_items",i)] := GetProperty(cat("TextArea_radial_items", i), value);
-					number := [op(number), dummy];
+					PointList := [op(PointList), op(PointlistByGrid(center, grid, alpha, warnings))]
 
-					dummy := parse(GetProperty(cat("TextArea_radial_alpha", i), value));
-					layout[cat("radial_alpha",i)] := GetProperty(cat("TextArea_radial_alpha", i), value);
-					alpha := [op(alpha), dummy];
+				elif typ = "radial" then
+
+					layout[cat("FastenerPatternType", i)] := typ;
+					layout[cat("center_x", i)] := tostr(pat[cat("center_x", i)]);
+					layout[cat("center_y", i)] := tostr(pat[cat("center_y", i)]);
+					center := [op(center), [tonum(pat[cat("center_x", i)]), tonum(pat[cat("center_y", i)])]];
+
+					layout[cat("radial_diameter", i)] := tostr(pat[cat("radial_diameter", i)]);
+					dia := [op(dia), tonum(pat[cat("radial_diameter", i)])];
+
+					layout[cat("radial_items", i)] := tostr(pat[cat("radial_items", i)]);
+					number := [op(number), tonum(pat[cat("radial_items", i)])];
+
+					layout[cat("radial_alpha", i)] := tostr(pat[cat("radial_alpha", i)]);
+					alpha := [op(alpha), tonum(pat[cat("radial_alpha", i)])];
 
 					PointList := [op(PointList), op(PointlistByCircle(center, dia, number, alpha, warnings))]
 
-				# elif layout[cat("FastenerPatternType", i)] = "-" then
-				
+				else		# "-", "false" or inactive slot - mirror the GUI's disabled-branch value
+					layout[cat("FastenerPatternType", i)] := "false"
 				end if;
-			else
-				layout[cat("FastenerPatternType", i)] := "false"
+
+				if MASTERALARM(WhateverYouNeed["warnings"]) = true then
+					return layout, PointList
+				end if;
+			end do;
+
+			if layout["FastenerPatternCoordinates"] = "true" then
+				if not assigned(pat["coordinates"]) then
+					Alert("Headless: coordinates-driven pattern, but no 'coordinates' attribute in file", warnings, 4)
+				else
+					layout["coordinates"] := tostr(pat["coordinates"]);
+					PointList := [op(PointList), op(PointlistByText(tostr(pat["coordinates"]), warnings))]
+				end if
 			end if;
 
-			if MASTERALARM(WhateverYouNeed["warnings"]) = true then
-				return layout, PointList
+		else
+
+			# ----------------------------------------------------------------
+			# INTERACTIVE: original GUI code, unchanged
+			# ----------------------------------------------------------------
+			layout["FastenerPatternUnits"] := GetProperty("ComboBox_FastenerPatternUnits", value);
+			layout["reactionforces"] := GetProperty("CheckBox_reactionforces", value);
+			activesettings["activeFastenerPattern"] := GetProperty("ComboBox_FastenerPatterns", value);
+
+			# read FastenerPatterns
+			for i from 1 to GetNumberOfFastenerDefinitions() do
+
+				layout[cat("FastenerPatternType", i)] := GetProperty(cat("ComboBox_FastenerPatternType", i), value);
+
+				# we do allow for mixed definitions now, so need to reset things after each run
+				center := [];
+				grid := [];
+				alpha := [];
+				dia := [];
+				number := [];
+
+				if GetProperty(cat("ComboBox_FastenerPatternType", i), 'enabled') = "true" then		# should always be true now
+								
+					if layout[cat("FastenerPatternType", i)] = "grid" then
+
+						dummy := [parse(GetProperty(cat("TextArea_center_x", i), value)), parse(GetProperty(cat("TextArea_center_y", i), value))];
+						layout[cat("center_x",i)] := GetProperty(cat("TextArea_center_x", i), value);
+						layout[cat("center_y",i)] := GetProperty(cat("TextArea_center_y", i), value);
+						center := [op(center), dummy];
+
+						dummy := [GetProperty(cat("TextArea_grid_x", i), value), GetProperty(cat("TextArea_grid_y", i), value)];
+						layout[cat("grid_x",i)] := GetProperty(cat("TextArea_grid_x", i), value);
+						layout[cat("grid_y",i)] := GetProperty(cat("TextArea_grid_y", i), value);
+						grid := [op(grid), dummy];
+
+						dummy := [parse(GetProperty(cat("TextArea_grid_alpha_1", i), value)), parse(GetProperty(cat("TextArea_grid_alpha_2", i), value))];
+						layout[cat("grid_alpha_1",i)] := GetProperty(cat("TextArea_grid_alpha_1", i), value);
+						layout[cat("grid_alpha_2",i)] := GetProperty(cat("TextArea_grid_alpha_2", i), value);
+						alpha := [op(alpha), dummy];
+
+						PointList := [op(PointList), op(PointlistByGrid(center, grid, alpha, warnings))]	# merge 2 lists?
+					
+					elif layout[cat("FastenerPatternType", i)] = "radial" then
+
+						dummy := [parse(GetProperty(cat("TextArea_center_x", i), value)), parse(GetProperty(cat("TextArea_center_y", i), value))];
+						layout[cat("center_x",i)] := GetProperty(cat("TextArea_center_x", i), value);
+						layout[cat("center_y",i)] := GetProperty(cat("TextArea_center_y", i), value);
+						center := [op(center), dummy];
+					
+						dummy := parse(GetProperty(cat("TextArea_radial_diameter", i), value));
+						layout[cat("radial_diameter",i)] := GetProperty(cat("TextArea_radial_diameter", i), value);
+						dia := [op(dia), dummy];
+
+						dummy := parse(GetProperty(cat("TextArea_radial_items", i), value));
+						layout[cat("radial_items",i)] := GetProperty(cat("TextArea_radial_items", i), value);
+						number := [op(number), dummy];
+
+						dummy := parse(GetProperty(cat("TextArea_radial_alpha", i), value));
+						layout[cat("radial_alpha",i)] := GetProperty(cat("TextArea_radial_alpha", i), value);
+						alpha := [op(alpha), dummy];
+
+						PointList := [op(PointList), op(PointlistByCircle(center, dia, number, alpha, warnings))]
+
+					# elif layout[cat("FastenerPatternType", i)] = "-" then
+					
+					end if;
+				else
+					layout[cat("FastenerPatternType", i)] := "false"
+				end if;
+
+				if MASTERALARM(WhateverYouNeed["warnings"]) = true then
+					return layout, PointList
+				end if;
+			end do;
+
+			# coordinates input
+			layout["FastenerPatternCoordinates"] := GetProperty("CheckBox_FastenerPatternCoordinates", value);
+
+			if layout["FastenerPatternCoordinates"] = "true" then			
+				layout["coordinates"] := GetProperty("TextArea_coordinates", value);
+				PointList := [op(PointList), op(PointlistByText(GetProperty("TextArea_coordinates", value), warnings))]			
 			end if;
-		end do;
 
-		# coordinates input
-		layout["FastenerPatternCoordinates"] := GetProperty("CheckBox_FastenerPatternCoordinates", value);
-
-		if layout["FastenerPatternCoordinates"] = "true" then			
-			layout["coordinates"] := GetProperty("TextArea_coordinates", value);
-			PointList := [op(PointList), op(PointlistByText(GetProperty("TextArea_coordinates", value), warnings))]			
 		end if;
 
-		# post production
+		# ----------------------------------------------------------------
+		# post production (common to both branches)
+		# ----------------------------------------------------------------
 		PointList := PointlistRemoveDuplicates(PointList);
 
 		# WhateverYouNeed["calculations"]["structure"]["layout"] := eval(layout);
@@ -1205,17 +1350,321 @@ NODEFastenerPattern := module()
 	end proc:
 
 
-	PlotResults := proc(WhateverYouNeed::table)
-		uses plots, plottools;
-		description "Plot results of calculation";
-		local structure, i, displayForceVectors, fastener, fasteners, fastenervalues, fastenerPointlist, results, scalefactor, r, len, alpha, geometryList, graphicsElements, warnings,
-			sectiondataAll, h, beamBoundarylines, annotations_a, annotations, x, y, lengthleft, lengthright, angleleft, angleright, beams, clr, beamPoints, minimumangle,
-			plotitems, beamnumber, displayBlockShear, cutleft, cutright, part, deltaangle, openingOutline, angleBetweenBeams, d_;
+	BuildConnectionGeometry := proc(WhateverYouNeed::table)
+		description "Connection geometry: fastener points and beam boundary lines (CORE, headless-safe)";
+		local structure, warnings, graphicsElements, fasteners, fastenerPointlist, i, len, minimumangle, beamBoundarylines, beamPoints, alpha, beamnumber,
+			part, h, sectiondataAll, lengthleft, lengthright, angleleft, angleright, cutleft, cutright, x, y, deltaangle, angleBetweenBeams, beamIds;
 
 		warnings := WhateverYouNeed["warnings"];
 		structure := WhateverYouNeed["calculations"]["structure"];
 		graphicsElements := table();
 		WhateverYouNeed["calculatedvalues"]["graphicsElements"] := graphicsElements;		# stores beamBoundarylines, etc.
+
+		if MASTERALARM(warnings) = true then
+			return NULL
+		end if;
+
+		sectiondataAll := WhateverYouNeed["sectiondataAll"];
+		minimumangle := 15 * Unit('degree');
+		beamIds := [];
+
+		# fastener points F1, F2, ... (geometry package objects)
+		if WhateverYouNeed["calculations"]["calculationtype"] = "NS-EN 1995-1-1, Section 8: Fasteners" or
+			WhateverYouNeed["calculations"]["calculationtype"] = "Loads on Fastener Group" then
+			fasteners := WhateverYouNeed["results"]["FastenerGroup"]["Fasteners"];
+			fastenerPointlist := [];
+			for i from 1 to numelems(fasteners) do
+				geometry:-point(parse(cat("F", i)), convert~(convert(fasteners[i], list), 'unit_free'));
+				fastenerPointlist := [op(fastenerPointlist), parse(cat("F", i))];
+			end do;
+			graphicsElements["fastenerPointlist"] := fastenerPointlist;
+		end if;
+
+		# geometry of beams
+		len := 100;		# length of beam
+		geometry:-point(BOrigin, [0, 0]);	# origo; not named O, which is protected in Maple (backlog #16)
+		beamBoundarylines := [];			
+		beamPoints := [];
+		alpha := table();
+		beamnumber := table();
+		# centerlines := table();
+
+		if assigned(structure["connection"]) then       # find item number of 2 beams, will not be run in "Loads on Fastener Group"
+			
+			for part from 1 to 2 do
+
+				# check if we have a connection calculation with 2 items, or a different calculation with just 1 part
+				if WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 1 then
+					i := "1"
+				elif WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 2 then
+					next part
+				else
+					if assigned(structure["connection"][cat("connection", part)]) then
+						if structure["connection"][cat("connection", part)] = "Timber" then
+							beamnumber[part] := convert(part, string)
+						elif structure["connection"][cat("connection", part)] = "Steel" then
+							beamnumber[part] := "steel"
+						end if
+					end if;
+					i := beamnumber[part];		# "1", "2", "steel"
+				end if;
+	
+				alpha[i] := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("graindirection", i)]);
+				beamIds := [op(beamIds), i];
+	
+				# 1.) create center points and line
+				# 1a) BPC...Beam Point Center (point)
+				geometry:-point(parse(cat("BPC", i)), [len * cos(alpha[i]), len * sin(alpha[i])]);			
+				beamPoints := [op(beamPoints), parse(cat("BPC", i))];
+				# BC...Beam Center (line)
+				geometry:-line(parse(cat("BC", i)),  [BOrigin, parse(cat("BPC", i))]);			# centerline, from origo BOrigin to beam endpoint B1, or B2
+
+	
+				h := convert(sectiondataAll[i]["h"], 'unit_free');
+			
+				# 2.) create left and right beam sides
+				# 2a.)BOL...Beam Origo Left, BOR...Beam Origo Right
+				geometry:-point(parse(cat("BOL", i)), [geometry:-coordinates(BOrigin)[1] - h / 2 * sin(alpha[i]), geometry:-coordinates(BOrigin)[2] + h / 2 * cos(alpha[i])]);		# point on left side of beam grid line
+				geometry:-point(parse(cat("BOR", i)), [geometry:-coordinates(BOrigin)[1] + h / 2 * sin(alpha[i]), geometry:-coordinates(BOrigin)[2] - h / 2 * cos(alpha[i])]);		# point on right side of beam grid line
+				beamPoints := [op(beamPoints), parse(cat("BOL", i)), parse(cat("BOR", i))];
+
+				# 2b.) BLL...beam line left, BLR...beam line right
+				geometry:-ParallelLine(parse(cat("BLL", i)), parse(cat("BOL", i)), parse(cat("BC", i)));
+				geometry:-ParallelLine(parse(cat("BLR", i)), parse(cat("BOR", i)), parse(cat("BC", i)));
+
+				# 3.) create Beam Start and End Center points
+				# lengthleft := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], 'unit_free');				# could be "false"
+				# lengthright := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], 'unit_free');
+				lengthleft := ConvertUnitfree(cat("lengthleft", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], WhateverYouNeed);	# could be "false"
+				lengthright := ConvertUnitfree(cat("lengthright", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], WhateverYouNeed);
+
+				angleleft := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)]);				# could be "false"
+				angleright := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)]);
+				
+				cutleft := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutleft", i)];
+				cutright := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutright", i)];					
+
+				# BSC...Beam Start Center, BEC...Beam End Center (points), calculated with lengths
+				# length... = "false" should not be possible anymore, as we allow for parallel lines to other beam with values
+				x := geometry:-coordinates(BOrigin)[1] - lengthleft * cos(alpha[i]);
+				y := geometry:-coordinates(BOrigin)[2] - lengthleft * sin(alpha[i]);
+				geometry:-point(parse(cat("BSC", i)), [x, y]);
+
+				x := geometry:-coordinates(BOrigin)[1] + lengthright * cos(alpha[i]);
+				y := geometry:-coordinates(BOrigin)[2] + lengthright * sin(alpha[i]);
+				geometry:-point(parse(cat("BEC", i)), [x, y]);
+	
+				# 4.) create start and end line of beam
+				# 4a.) start (left) side beam
+				if angleleft <> "false" then
+					if angleleft < minimumangle or angleleft > 180 * Unit('degree') - minimumangle then
+						Alert("Angle left outside range", warnings, 2);
+						angleleft := 90 * Unit('degree');
+						WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)] := angleleft;   # data correction - keep in all modes
+						if NODEPresentation:-GuiActive() then
+							SetProperty(cat("TextArea_angleleft", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleleft", i), angleleft, WhateverYouNeed), 2))
+						end if;
+					end if;
+					deltaangle := alpha[i] + angleleft;
+				else
+					deltaangle := alpha[i] + 90 * Unit('degree');	# temporary solution, should be cut to other beam
+				end if;
+
+				# coordinate for direction
+				x := geometry:-coordinates(parse(cat("BSC", i)))[1] + len * cos(deltaangle);
+				y := geometry:-coordinates(parse(cat("BSC", i)))[2] + len * sin(deltaangle);
+				geometry:-point(parse(cat("BSC_", i)), [x, y]);
+
+				# BLS...beam line start
+				geometry:-line(parse(cat("BLS", i)), [parse(cat("BSC", i)), parse(cat("BSC_", i))]);
+
+				# 4b.) end (right) side beam
+				if angleright <> "false" then
+			   		if angleright < minimumangle or angleright > 180 * Unit('degree') - minimumangle then
+						Alert("Angle right outside range", warnings, 2);
+						angleright := 90 * Unit('degree');
+						WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)] := angleright;  # data correction - keep in all modes
+						if NODEPresentation:-GuiActive() then
+							SetProperty(cat("TextArea_angleright", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleright", i), angleright, WhateverYouNeed), 2))
+						end if;
+					end if;
+					deltaangle := alpha[i] + angleright;
+				else
+					deltaangle := alpha[i] + 90 * Unit('degree');	# temporary solution, should be cut to other beam
+				end if;
+
+				# coordinate for direction
+				x := geometry:-coordinates(parse(cat("BEC", i)))[1] + len * cos(deltaangle);
+				y := geometry:-coordinates(parse(cat("BEC", i)))[2] + len * sin(deltaangle);
+				geometry:-point(parse(cat("BEC_", i)), [x, y]);
+
+				# BLE...beam line end
+				geometry:-line(parse(cat("BLE", i)), [parse(cat("BEC", i)), parse(cat("BEC_", i))]);
+
+				# 5.) corner points of beams as intersection
+				# BSL...Beam Start Left, BSR...Beam Start Right
+				# BEL...Beam End Left, BER...Beam End Right
+				geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", i)), parse(cat("BLS", i)));
+				geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", i)), parse(cat("BLE", i)));
+				geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", i)), parse(cat("BLS", i)));
+				geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", i)), parse(cat("BLE", i)));
+			
+			end do;
+
+			# need to redefine line and segment positions if lines if they are cut
+			# probably enough to just move point positions
+			for part from 1 to 2 do
+
+				if WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 1 then
+					i := "1"
+				elif WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 2 then
+					next part		
+				else
+					i := beamnumber[part];		# "1", "2", "steel"
+				end if;
+
+				# lengthleft := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], 'unit_free');				# could be "false"
+				# lengthright := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], 'unit_free');
+				lengthleft := ConvertUnitfree(cat("lengthleft", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], WhateverYouNeed);	# could be "false"
+				lengthright := ConvertUnitfree(cat("lengthright", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], WhateverYouNeed);
+
+				angleleft := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)]);				# could be "false"
+				angleright := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)]);
+				
+				cutleft := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutleft", i)];
+				cutright := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutright", i)];
+				
+				if cutleft = "cut profile" then		# angleleft = false
+					
+					angleBetweenBeams := abs(alpha[beamnumber[2]] - alpha[beamnumber[1]]);
+
+					if angleBetweenBeams <= 90 * Unit('degree') and angleBetweenBeams >= minimumangle then
+						
+						if part = 1 then
+							
+							if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
+								geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));															
+							else
+								geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
+								geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
+							end if;															
+							
+						elif part = 2 then
+							
+							if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
+								geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
+							else
+								geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
+							end if;
+
+						end if;
+
+						x := geometry:-coordinates(parse(cat("BSL", i)))[1] - lengthleft * cos(alpha[i]);
+						y := geometry:-coordinates(parse(cat("BSL", i)))[2] - lengthleft * sin(alpha[i]);
+						geometry:-point(parse(cat("BSL", i)), [x, y]);
+
+						x := geometry:-coordinates(parse(cat("BSR", i)))[1] - lengthleft * cos(alpha[i]);
+						y := geometry:-coordinates(parse(cat("BSR", i)))[2] - lengthleft * sin(alpha[i]);
+						geometry:-point(parse(cat("BSR", i)), [x, y]);
+						
+					else
+						
+						Alert(cat("Connection geometry: beam " ,i," cut profile left side: Alpha angle between beams outside range: ", angleBetweenBeams), warnings, 2);
+						
+					end if;
+					
+				end if;
+				
+				if cutright = "cut profile" then
+
+					angleBetweenBeams := abs(alpha[beamnumber[2]] - alpha[beamnumber[1]]);
+					
+					if angleBetweenBeams <= 90 * Unit('degree') and angleBetweenBeams >= minimumangle then
+					
+						if part = 1 then
+							if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
+								geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
+								geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
+							else
+								geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));							
+							end if;
+							
+						elif part = 2 then
+
+							if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
+								geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BER", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
+							else
+								geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
+								geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
+							end if;
+
+						end if;
+
+						x := geometry:-coordinates(parse(cat("BEL", i)))[1] + lengthright * cos(alpha[i]);
+						y := geometry:-coordinates(parse(cat("BEL", i)))[2] + lengthright * sin(alpha[i]);
+						geometry:-point(parse(cat("BEL", i)), [x, y]);
+
+						x := geometry:-coordinates(parse(cat("BER", i)))[1] + lengthright * cos(alpha[i]);
+						y := geometry:-coordinates(parse(cat("BER", i)))[2] + lengthright * sin(alpha[i]);
+						geometry:-point(parse(cat("BER", i)), [x, y]);
+						
+					else
+
+						Alert(cat("Connection geometry: beam " ,i," cut profile right side: Alpha angle between beams outside range: ", angleBetweenBeams), warnings, 2);
+
+					end if;
+				end if;
+		
+				# 2. part, start- and endlines
+				geometry:-line(parse(cat("BLS", i)), [parse(cat("BSL", i)), parse(cat("BSR", i))]);
+				geometry:-line(parse(cat("BLE", i)), [parse(cat("BEL", i)), parse(cat("BER", i))]);	
+
+				# BLL...beam line left, BLR...beam line right, BLS...beam line start, BLE...beam line end
+				beamBoundarylines := [op(beamBoundarylines), parse(cat("BLL", i)), parse(cat("BLR", i)), parse(cat("BLS", i)), parse(cat("BLE", i))];
+
+				# add beam points to list													
+				beamPoints := [op(beamPoints), parse(cat("BSC", i)), parse(cat("BEC", i))];
+				beamPoints := [op(beamPoints), parse(cat("BSL", i)), parse(cat("BEL", i)), parse(cat("BSR", i)), parse(cat("BER", i))];
+
+			end do;
+
+			graphicsElements["beamBoundarylines"] := beamBoundarylines;
+			graphicsElements["beamPoints"] := beamPoints;
+			graphicsElements["alpha"] := alpha;		# grain direction per beam id, used by the opening drawing
+			graphicsElements["beamIds"] := beamIds;	# "1", "2", "steel", in processing order
+			graphicsElements["h"] := h;			# section height of the last beam processed (opening drawing)
+		end if;
+		return NULL
+	end proc:
+
+
+	CalculateConnectionGeometry := proc(WhateverYouNeed::table)
+		description "Geometry and a-distances of the connection, every loadcase (CORE, headless-safe, backlog #6)";
+		BuildConnectionGeometry(WhateverYouNeed);
+		if MASTERALARM(WhateverYouNeed["warnings"]) = true then
+			return NULL
+		end if;
+		if assigned(WhateverYouNeed["calculations"]["structure"]["connection"])
+			and WhateverYouNeed["calculations"]["calculationtype"] = "NS-EN 1995-1-1, Section 8: Fasteners"
+			and CheckPointInPolygon(WhateverYouNeed) then		# same gate as in PlotResults
+			calculate_a_compute(WhateverYouNeed)
+		end if;
+		return NULL
+	end proc:
+
+
+	PlotResults := proc(WhateverYouNeed::table, {prebuilt::truefalse := false})
+		uses plots, plottools;
+		description "Plot results of calculation";
+		local structure, i, displayForceVectors, fastener, fasteners, fastenervalues, fastenerPointlist, results, scalefactor, r, alpha, geometryList, graphicsElements, warnings, sectiondataAll, h, annotations_a, annotations, x, y, beams, clr, minimumangle, plotitems, displayBlockShear, openingOutline, d_;
+
+		warnings := WhateverYouNeed["warnings"];
+		structure := WhateverYouNeed["calculations"]["structure"];
 		minimumangle := 15 * Unit('degree');
 		geometryList := [];	# list of geometry elements to be plotted
 		# displayPoints := [];
@@ -1237,6 +1686,11 @@ NODEFastenerPattern := module()
 
 		# https://www.mapleprimes.com/questions/242031-Redefinition-Of-Geometry-Object-Throws-Error
 		# You could instead pass 'H', within unevaluation quotes (ie. single right-ticks), if you want to re-use that name.
+
+		if not prebuilt or not type(WhateverYouNeed["calculatedvalues"]["graphicsElements"], table) then
+			BuildConnectionGeometry(WhateverYouNeed)		# CORE: fastener points, beam boundary lines
+		end if;
+		graphicsElements := WhateverYouNeed["calculatedvalues"]["graphicsElements"];
 
 		if MASTERALARM(warnings) = false then
 
@@ -1277,8 +1731,6 @@ NODEFastenerPattern := module()
 
 				# Fasteners
 				for i from 1 to numelems(fasteners) do
-					geometry:-point(parse(cat("F", i)), convert~(convert(fasteners[i], list), 'unit_free'));
-					fastenerPointlist := [op(fastenerPointlist), parse(cat("F", i))];
 					if assigned(WhateverYouNeed["calculations"]["structure"]["fastener"]["fastener_d"]) = false then										
 						geometryList := [op(geometryList), parse(cat("F", i))('symbol' = 'solidcircle', 'color' = "SteelBlue", 'symbolsize' = r)];
 					else										
@@ -1302,7 +1754,6 @@ NODEFastenerPattern := module()
 					end if;
 					
 				end do;
-				graphicsElements["fastenerPointlist"] := fastenerPointlist;
 
 				#if assigned(WhateverYouNeed["calculations"]["structure"]["fastener"]["fastener_d"]) = false then
 					# displayPoints := [op(displayPoints), pointplot((convert~)~(fasteners, 'unit_free'), symbol = 'solidcircle', 'color' = "SteelBlue", 'symbolsize' = r)]
@@ -1333,258 +1784,16 @@ NODEFastenerPattern := module()
 
 			# geometry of beams
 			# Beams
-			len := 100;		# length of beam
-			geometry:-point(O, [0, 0]);	# origo, letter "O"
-			beamBoundarylines := [];			
 			beams := table();
-			beamPoints := [];
-			alpha := table();
-			beamnumber := table();
-			# centerlines := table();
+			alpha := graphicsElements["alpha"];		# built by BuildConnectionGeometry
+			h := graphicsElements["h"];
 
-			if assigned(structure["connection"]) then       # find item number of 2 beams, will not be run in "Loads on Fastener Group"
-				
-				for part from 1 to 2 do
+			if assigned(structure["connection"]) then       # will not be run in "Loads on Fastener Group"
 
-					# check if we have a connection calculation with 2 items, or a different calculation with just 1 part
-					if WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 1 then
-						i := "1"
-					elif WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 2 then
-						next part
-					else
-						if assigned(structure["connection"][cat("connection", part)]) then
-							if structure["connection"][cat("connection", part)] = "Timber" then
-								beamnumber[part] := convert(part, string)
-							elif structure["connection"][cat("connection", part)] = "Steel" then
-								beamnumber[part] := "steel"
-							end if
-						end if;
-						i := beamnumber[part];		# "1", "2", "steel"
-					end if;
-		
-					alpha[i] := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("graindirection", i)]);
-		
-					# 1.) create center points and line
-					# 1a) BPC...Beam Point Center (point)
-					geometry:-point(parse(cat("BPC", i)), [len * cos(alpha[i]), len * sin(alpha[i])]);			
-					beamPoints := [op(beamPoints), parse(cat("BPC", i))];
-					# BC...Beam Center (line)
-					geometry:-line(parse(cat("BC", i)),  [O, parse(cat("BPC", i))]);			# centerline, from origo, letter "O" to beam endpoint B1, or B2
-
-					# 1b) centerlines[i] := line(A, B, color = red, linestyle = dash)
+				# centerlines
+				for i in graphicsElements["beamIds"] do
 					geometryList := [op(geometryList), parse(cat("BC", i))('color' = "Red", 'linestyle' = 'dashdot')];
-		
-					h := convert(sectiondataAll[i]["h"], 'unit_free');
-				
-					# 2.) create left and right beam sides
-					# 2a.)BOL...Beam Origo Left, BOR...Beam Origo Right
-					geometry:-point(parse(cat("BOL", i)), [geometry:-coordinates(O)[1] - h / 2 * sin(alpha[i]), geometry:-coordinates(O)[2] + h / 2 * cos(alpha[i])]);		# point on left side of beam grid line
-					geometry:-point(parse(cat("BOR", i)), [geometry:-coordinates(O)[1] + h / 2 * sin(alpha[i]), geometry:-coordinates(O)[2] - h / 2 * cos(alpha[i])]);		# point on right side of beam grid line
-					beamPoints := [op(beamPoints), parse(cat("BOL", i)), parse(cat("BOR", i))];
-
-					# 2b.) BLL...beam line left, BLR...beam line right
-					geometry:-ParallelLine(parse(cat("BLL", i)), parse(cat("BOL", i)), parse(cat("BC", i)));
-					geometry:-ParallelLine(parse(cat("BLR", i)), parse(cat("BOR", i)), parse(cat("BC", i)));
-
-					# 3.) create Beam Start and End Center points
-					# lengthleft := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], 'unit_free');				# could be "false"
-					# lengthright := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], 'unit_free');
-					lengthleft := ConvertUnitfree(cat("lengthleft", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], WhateverYouNeed);	# could be "false"
-					lengthright := ConvertUnitfree(cat("lengthright", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], WhateverYouNeed);
-
-					angleleft := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)]);				# could be "false"
-					angleright := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)]);
-					
-					cutleft := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutleft", i)];
-					cutright := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutright", i)];					
-
-					# BSC...Beam Start Center, BEC...Beam End Center (points), calculated with lengths
-					# length... = "false" should not be possible anymore, as we allow for parallel lines to other beam with values
-					x := geometry:-coordinates(O)[1] - lengthleft * cos(alpha[i]);
-					y := geometry:-coordinates(O)[2] - lengthleft * sin(alpha[i]);
-					geometry:-point(parse(cat("BSC", i)), [x, y]);
-
-					x := geometry:-coordinates(O)[1] + lengthright * cos(alpha[i]);
-					y := geometry:-coordinates(O)[2] + lengthright * sin(alpha[i]);
-					geometry:-point(parse(cat("BEC", i)), [x, y]);
-		
-					# 4.) create start and end line of beam
-					# 4a.) start (left) side beam
-					if angleleft <> "false" then
-						if angleleft < minimumangle or angleleft > 180 * Unit('degree') - minimumangle then
-							Alert("Angle left outside range", warnings, 2);
-							angleleft := 90 * Unit('degree');
-							WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)] := angleleft;						
-							SetProperty(cat("TextArea_angleleft", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleleft", i), angleleft, WhateverYouNeed), 2))
-						end if;
-						deltaangle := alpha[i] + angleleft;
-					else
-						deltaangle := alpha[i] + 90 * Unit('degree');	# temporary solution, should be cut to other beam
-					end if;
-
-					# coordinate for direction
-					x := geometry:-coordinates(parse(cat("BSC", i)))[1] + len * cos(deltaangle);
-					y := geometry:-coordinates(parse(cat("BSC", i)))[2] + len * sin(deltaangle);
-					geometry:-point(parse(cat("BSC_", i)), [x, y]);
-
-					# BLS...beam line start
-					geometry:-line(parse(cat("BLS", i)), [parse(cat("BSC", i)), parse(cat("BSC_", i))]);
-
-					# 4b.) end (right) side beam
-					if angleright <> "false" then
-						if angleright < minimumangle or angleright > 180 * Unit('degree') - minimumangle then
-							Alert("Angle right outside range", warnings, 2);
-							angleright := 90 * Unit('degree');
-							WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)] := angleright;						
-							SetProperty(cat("TextArea_angleright", i), 'value', round2(ConvertUnitfree(cat("TextArea_angleright", i), angleright, WhateverYouNeed), 2))
-						end if;
-						deltaangle := alpha[i] + angleright;
-					else
-						deltaangle := alpha[i] + 90 * Unit('degree');	# temporary solution, should be cut to other beam
-					end if;
-
-					# coordinate for direction
-					x := geometry:-coordinates(parse(cat("BEC", i)))[1] + len * cos(deltaangle);
-					y := geometry:-coordinates(parse(cat("BEC", i)))[2] + len * sin(deltaangle);
-					geometry:-point(parse(cat("BEC_", i)), [x, y]);
-
-					# BLE...beam line end
-					geometry:-line(parse(cat("BLE", i)), [parse(cat("BEC", i)), parse(cat("BEC_", i))]);
-
-					# 5.) corner points of beams as intersection
-					# BSL...Beam Start Left, BSR...Beam Start Right
-					# BEL...Beam End Left, BER...Beam End Right
-					geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", i)), parse(cat("BLS", i)));
-					geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", i)), parse(cat("BLE", i)));
-					geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", i)), parse(cat("BLS", i)));
-					geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", i)), parse(cat("BLE", i)));
-				
 				end do;
-
-				# need to redefine line and segment positions if lines if they are cut
-				# probably enough to just move point positions
-				for part from 1 to 2 do
-
-					if WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 1 then
-						i := "1"
-					elif WhateverYouNeed["calculations"]["calculationtype"] = "Timber beam with opening" and part = 2 then
-						next part		
-					else
-						i := beamnumber[part];		# "1", "2", "steel"
-					end if;
-
-					# lengthleft := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], 'unit_free');				# could be "false"
-					# lengthright := convert(WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], 'unit_free');
-					lengthleft := ConvertUnitfree(cat("lengthleft", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthleft", i)], WhateverYouNeed);	# could be "false"
-					lengthright := ConvertUnitfree(cat("lengthright", i), WhateverYouNeed["calculations"]["structure"]["connection"][cat("lengthright", i)], WhateverYouNeed);
-
-					angleleft := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleleft", i)]);				# could be "false"
-					angleright := evalf(WhateverYouNeed["calculations"]["structure"]["connection"][cat("angleright", i)]);
-					
-					cutleft := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutleft", i)];
-					cutright := WhateverYouNeed["calculations"]["structure"]["connection"][cat("cutright", i)];
-					
-					if cutleft = "cut profile" then		# angleleft = false
-						
-						angleBetweenBeams := abs(alpha[beamnumber[2]] - alpha[beamnumber[1]]);
-
-						if angleBetweenBeams <= 90 * Unit('degree') and angleBetweenBeams >= minimumangle then
-							
-							if part = 1 then
-								
-								if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
-									geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));															
-								else
-									geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
-									geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
-								end if;															
-								
-							elif part = 2 then
-								
-								if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
-									geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
-								else
-									geometry:-intersection(parse(cat("BSL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BSR", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
-								end if;
-
-							end if;
-
-							x := geometry:-coordinates(parse(cat("BSL", i)))[1] - lengthleft * cos(alpha[i]);
-							y := geometry:-coordinates(parse(cat("BSL", i)))[2] - lengthleft * sin(alpha[i]);
-							geometry:-point(parse(cat("BSL", i)), [x, y]);
-
-							x := geometry:-coordinates(parse(cat("BSR", i)))[1] - lengthleft * cos(alpha[i]);
-							y := geometry:-coordinates(parse(cat("BSR", i)))[2] - lengthleft * sin(alpha[i]);
-							geometry:-point(parse(cat("BSR", i)), [x, y]);
-							
-						else
-							
-							Alert(cat("PlotResults beam " ,i," cut profile left side: Alpha angle between beams outside range: ", angleBetweenBeams), warnings, 2);
-							
-						end if;
-						
-					end if;
-					
-					if cutright = "cut profile" then
-
-						angleBetweenBeams := abs(alpha[beamnumber[2]] - alpha[beamnumber[1]]);
-						
-						if angleBetweenBeams <= 90 * Unit('degree') and angleBetweenBeams >= minimumangle then
-						
-							if part = 1 then
-								if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
-									geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));
-									geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
-								else
-									geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));							
-								end if;
-								
-							elif part = 2 then
-
-								if alpha[beamnumber[2]] - alpha[beamnumber[1]] > 0 and alpha[beamnumber[2]] - alpha[beamnumber[1]] < 180 then
-									geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BER", i)), parse(cat("BLL", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
-								else
-									geometry:-intersection(parse(cat("BEL", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLL", beamnumber[2])));
-									geometry:-intersection(parse(cat("BER", i)), parse(cat("BLR", beamnumber[1])), parse(cat("BLR", beamnumber[2])));							
-								end if;
-
-							end if;
-
-							x := geometry:-coordinates(parse(cat("BEL", i)))[1] + lengthright * cos(alpha[i]);
-							y := geometry:-coordinates(parse(cat("BEL", i)))[2] + lengthright * sin(alpha[i]);
-							geometry:-point(parse(cat("BEL", i)), [x, y]);
-
-							x := geometry:-coordinates(parse(cat("BER", i)))[1] + lengthright * cos(alpha[i]);
-							y := geometry:-coordinates(parse(cat("BER", i)))[2] + lengthright * sin(alpha[i]);
-							geometry:-point(parse(cat("BER", i)), [x, y]);
-							
-						else
-
-							Alert(cat("PlotResults beam " ,i," cut profile right side: Alpha angle between beams outside range: ", angleBetweenBeams), warnings, 2);
-
-						end if;
-					end if;
-			
-					# 2. part, start- and endlines
-					geometry:-line(parse(cat("BLS", i)), [parse(cat("BSL", i)), parse(cat("BSR", i))]);
-					geometry:-line(parse(cat("BLE", i)), [parse(cat("BEL", i)), parse(cat("BER", i))]);	
-
-					# BLL...beam line left, BLR...beam line right, BLS...beam line start, BLE...beam line end
-					beamBoundarylines := [op(beamBoundarylines), parse(cat("BLL", i)), parse(cat("BLR", i)), parse(cat("BLS", i)), parse(cat("BLE", i))];
-
-					# add beam points to list													
-					beamPoints := [op(beamPoints), parse(cat("BSC", i)), parse(cat("BEC", i))];
-					beamPoints := [op(beamPoints), parse(cat("BSL", i)), parse(cat("BEL", i)), parse(cat("BSR", i)), parse(cat("BER", i))];
-
-				end do;
-
-				graphicsElements["beamBoundarylines"] := beamBoundarylines;
-				graphicsElements["beamPoints"] := beamPoints;
 
 				# plot polygons
 				for i in {"1", "2", "steel"} do
@@ -1850,48 +2059,57 @@ NODEFastenerPattern := module()
 				if CheckPointInPolygon(WhateverYouNeed) then		# check if fasteners are inside of parts
 
 					if WhateverYouNeed["calculations"]["calculationtype"] = "NS-EN 1995-1-1, Section 8: Fasteners" then
-						annotations_a := calculate_a(WhateverYouNeed);			# calculate a-values according to EC5
+						if not prebuilt then								# else done by CalculateConnectionGeometry
+							calculate_a_compute(WhateverYouNeed)			# CORE: a-values according to EC5, distance tables
+						end if;
+						calculate_a_writecomponents(WhateverYouNeed);		# PRESENTATION: write a-values to sheet (returns at once when suppress_gui)
+						annotations_a := calculate_a_render(WhateverYouNeed);	# PRESENTATION: plot annotations (empty set when suppress_gui)
 						displayBlockShear := BlockShearPath(WhateverYouNeed);	# calculate BlockShear
-					end if;
+					end if;					
 					# geometryList := [op(geometryList), op(segmentlist)];
 
 					if MASTERALARM(warnings) = true then
 						return
 					end if;
 
-					beams := convert(beams, list);
+					# render region (geometry: BuildConnectionGeometry, backlog #6)
+					if WhateverYouNeed["calculations"]["suppress_gui"] = false then
+#
+						beams := convert(beams, list);
 
-					plotitems := [op(beams)];
+						plotitems := [op(beams)];
 
-					if assigned(annotations) and GetProperty("CheckBox_GraphicsShowAnnotations", value) = "true" then
-						if numelems(annotations) > 0 then
-							plotitems := [op(plotitems), op(annotations)]
+						if assigned(annotations) and GetProperty("CheckBox_GraphicsShowAnnotations", value) = "true" then
+							if numelems(annotations) > 0 then
+								plotitems := [op(plotitems), op(annotations)]
+							end if;
 						end if;
-					end if;
-				
-					if assigned(annotations_a) and GetProperty("CheckBox_GraphicsShowDistances", value) = "true" then
-						if numelems(annotations_a) > 0 then
-							plotitems := [op(plotitems), op(annotations_a)]
-						end if;
-					end if;
-				
-					if assigned(displayForceVectors) and GetProperty("CheckBox_GraphicsShowForces", value) = "true" then
-						if numelems(displayForceVectors) > 0 then
-							plotitems := [op(plotitems), op(displayForceVectors)]
-						end if
-					end if;
 					
-					if assigned(displayBlockShear) and GetProperty("CheckBox_GraphicsShowBlockShear", value) = "true" then
-						if numelems(displayBlockShear) > 0 then
-							plotitems := [op(plotitems), geometry:-draw(displayBlockShear)]
+						if assigned(annotations_a) and GetProperty("CheckBox_GraphicsShowDistances", value) = "true" then
+							if numelems(annotations_a) > 0 then
+								plotitems := [op(plotitems), op(annotations_a)]
+							end if;
 						end if;
-					end if;
+					
+						if assigned(displayForceVectors) and GetProperty("CheckBox_GraphicsShowForces", value) = "true" then
+							if numelems(displayForceVectors) > 0 then
+								plotitems := [op(plotitems), op(displayForceVectors)]
+							end if
+						end if;
+						
+						if assigned(displayBlockShear) and GetProperty("CheckBox_GraphicsShowBlockShear", value) = "true" then
+							if numelems(displayBlockShear) > 0 then
+								plotitems := [op(plotitems), geometry:-draw(displayBlockShear)]
+							end if;
+						end if;
 
-					if assigned(openingOutline) then
-						plotitems := [op(plotitems), openingOutline]
-					end if;
+						if assigned(openingOutline) then
+							plotitems := [op(plotitems), openingOutline]
+						end if;
 
-					SetProperty("Plot_result", 'value', display(geometry:-draw(geometryList), plotitems));		# combine geometry and plots elements
+						SetProperty("Plot_result", 'value', display(geometry:-draw(geometryList), plotitems));		# combine geometry and plots elements
+
+					end if;
 
 				else # fasteners outside of beams
 
@@ -1901,7 +2119,9 @@ NODEFastenerPattern := module()
 				
 			else	# e.g. "Loads on Fastener Group"
 
-				SetProperty("Plot_result", 'value', display(displayForceVectors, annotations));		# combine geometry and plots elements
+				if WhateverYouNeed["calculations"]["suppress_gui"] = false then
+					SetProperty("Plot_result", 'value', display(displayForceVectors, annotations));		# combine geometry and plots elements
+				end if;
 				
 			end if;
 			
