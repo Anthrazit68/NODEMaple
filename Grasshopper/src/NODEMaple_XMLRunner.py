@@ -1,3 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Copyright (C) 2026 Andreas Zieritz
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details: https://www.gnu.org/licenses/gpl-3.0.txt
+
 # ============================================================================
 # NODEMaple_XMLRunner - generic XML-driven calculation runner
 # ============================================================================
@@ -9,7 +23,9 @@
 #   run              : bool,    item access   - True = execute (spawn
 #                        cmaple, import, calculate); False = dry run:
 #                        validate and echo in debug, no Maple spawned
-#   template_xml     : text,    item access   - path to the XML export
+#   template_xml     : text,    item access   - path to the XML export; a
+#                        relative path starts at the folder of the
+#                        saved Grasshopper file
 #                        (mandatory when run=True)
 #   calculationtype  : text,    item access   - "" (default) = use the
 #                        file's single calculation type (auto);
@@ -61,7 +77,7 @@
 # Supported types: SUPPORTED below, mirroring NODEBridge:-Registry.
 #   - NS-EN 1995-1-1, Section 6: ULS .... VALIDATED: Limtreboka examples
 #   - NS-EN 1995-1-1, Section 8: Fasteners .. VALIDATED: NTNU C1 baseline
-#     (max 1.8115, 62net 1.5291, loadcase 13)
+#     (max 1.8115, 62net 1.4927, loadcase 13)
 #
 # Known limitations (inherited, documented):
 #   - Multi-position files: the calculationtype input selects the type,
@@ -254,13 +270,25 @@ def count_positions(path, calctype):
     return len(pat.findall(txt))
 
 
+def from_canvas_folder(path):
+    """Relative path -> full path, seen from the folder of the Grasshopper
+    file; None if the Grasshopper file is not saved yet."""
+    if os.path.isabs(path):
+        return path
+    doc = ghenv.Component.OnPingDocument()
+    gh_file = doc.FilePath if doc is not None else None
+    if not gh_file:
+        return None
+    return os.path.normpath(os.path.join(os.path.dirname(str(gh_file)), path))
+
+
 # ---------------------------------------------------------------------------
 # Input parsing and validation
 # ---------------------------------------------------------------------------
 #   run, template_xml, calculationtype, loadcase_filter, maple_version
 # ---------------------------------------------------------------------------
 
-template_xml = "" if template_xml is None else str(template_xml).strip()
+template_xml = "" if template_xml is None else str(template_xml).strip().strip('"')
 wanted_type = "" if calculationtype is None else str(calculationtype).strip()
 filt = "" if loadcase_filter is None else str(loadcase_filter).strip()
 run = bool(run)
@@ -268,7 +296,13 @@ run = bool(run)
 problems = []
 if not template_xml:
     problems.append("template_xml missing - connect the file path")
-elif not os.path.exists(template_xml):
+elif from_canvas_folder(template_xml) is None:
+    problems.append("template_xml: save the Grasshopper file first - the "
+                    "relative path %s starts at its folder" % template_xml)
+    template_xml = ""
+else:
+    template_xml = from_canvas_folder(template_xml)
+if template_xml and not os.path.exists(template_xml):
     problems.append("template_xml not found: %s" % template_xml)
 
 calctype = ""
