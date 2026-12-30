@@ -401,17 +401,10 @@ NODEBridge := module()
 		printf("REC|template|section|%s\n", as_);
 	end proc;
 
-	# highest eta; equal etas -> alphabetically first code
+	# highest eta; equal etas -> alphabetically first code, the same rule as for the
+	# governing clause (NODEFunctions:-maxIndexTable)
 	GoverningCheck := proc(etatab::table)
-		local codes, best, k;
-		codes := sort(map(convert, remove(`=`, [indices(etatab, 'nolist')], "max"), string));
-		best := "";
-		for k in codes do
-			if best = "" or evalf(etatab[k]) > evalf(etatab[best]) then
-				best := k;
-			end if;
-		end do;
-		return best;
+		return convert(NODEFunctions:-maxIndexTable(etatab)[2], string);
 	end proc;
 
 

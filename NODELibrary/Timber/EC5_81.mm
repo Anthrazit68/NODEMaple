@@ -854,7 +854,7 @@ EC5_62net := proc()
 		alpha, eta, f_t0d, usedcode, comments, fastener, intPointL, intPointR, fastenerPointlist, b, h, distance, yi, ind, I_d, I_d_part, Inet, FastenerGroup,
 		eta_F, eta_M, M_yd1, f_c0d, kh, sigma_t0d, sigma_c0d, sigma_md, f_md, connection, tolerance, i,
 		A_steel, f_yd, f_ud, N_plRd, N_uRd, M_cRd, dc, he, A_shearconnector, A_fastener, fastenervalues, shearplanes, checkvalue, tolerance_timber, d_hole,
-		M_net;
+		M_net, b_groove;
 
 	structure := WhateverYouNeed["calculations"]["structure"];
 	fastener := structure["fastener"];
@@ -976,6 +976,13 @@ EC5_62net := proc()
 		else
 			d_hole := d + tolerance_timber
 		end if;
+
+		# split rings: groove width per layer, all shear planes together as in the net section area (backlog #36)
+		if part <> "steel" and he <> 0 then
+			b_groove := shearplanes * he / eqnumberOfLayers[part]
+		else
+			b_groove := 0
+		end if;
 		
 		b := sectiondataAll[part]["b"];
 		h := sectiondataAll[part]["h"];		
@@ -988,7 +995,11 @@ EC5_62net := proc()
 
 			yi := h/2 - min(distance[intPointL], distance[intPointR]) * Unit('mm');		# distance from centerline of beam to fastener
 
-			I_d := evalf(I_d + (b * d_hole^3 / 12) + (yi^2 * b * d_hole));
+			if b_groove = 0 then
+				I_d := evalf(I_d + (b * d_hole^3 / 12) + (yi^2 * b * d_hole))
+			else		# the bolt hole outside the grooves, and the grooves with the ring diameter dc
+				I_d := evalf(I_d + (b - b_groove) * (d_hole^3 / 12 + yi^2 * d_hole) + b_groove * (dc^3 / 12 + yi^2 * dc))
+			end if;
 				
 		end do;
 

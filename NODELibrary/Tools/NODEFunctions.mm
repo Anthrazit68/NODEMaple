@@ -1057,12 +1057,25 @@ NODEFunctions := module()
 	# https://mapleprimes.com/questions/237354-Max-Maxindex-For-Tables#answer298333
 	maxIndexTable := proc(atable)
 		description "returns max value and index of table";		
-		local P, j;
+		local P, j, k, m;
 
 		P := [indices](atable, 'pairs');
-		j := lhs(P[max[index](rhs~(P))]);
+		m := max(rhs~(P));
 
-		return atable[j], j
+		# equal values (apart from rounding): alphabetically first index, else the result changes from run to run (backlog #37)
+		# "max" is the stored maximum, not a check of its own: only used if there is nothing else
+		j := NULL;
+		for k in sort(map(lhs, P), (x, y) -> evalb(convert(x, string) <= convert(y, string))) do
+			if k <> "max" and evalf(m - atable[k]) <= 1e-8 * abs(evalf(m)) then
+				j := k;
+				break
+			end if;
+		end do;
+		if j = NULL then
+			j := lhs(P[max[index](rhs~(P))])
+		end if;
+
+		return m, j
 
 	end proc:
 
