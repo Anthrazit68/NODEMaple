@@ -116,6 +116,9 @@ printf("NODEBUILD-DONE\n");
         continue
     }
 
+    # warnings of the data import, e.g. fasteners defined twice (backlog #38)
+    ($out -split "`n") | Where-Object { $_ -match 'WARNING:' } | ForEach-Object { Write-Host $_.TrimEnd() -ForegroundColor Yellow }
+
     # 2. verify in a fresh session that each module loads from the workbook
     $checks = ($modules | ForEach-Object {
         "try printf(`"%-36s %d exports\n`", `"$_`", nops([exports($_)])) catch: printf(`"%-36s NOT A MODULE\n`", `"$_`") end try;"

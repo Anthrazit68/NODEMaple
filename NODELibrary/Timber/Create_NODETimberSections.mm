@@ -19,9 +19,10 @@ proc()
           timbertype_set, profil_b, profil_h;
     uses ExcelTools, ListTools, NODEFunctions;
 
-    # 1. Import data matrix from Excel (Columns A to C, row 2 down to the end of the data layout)
-    rawData := convert(ExcelTools:-Import("Data/TimberDimensions.xlsx", "Timber", "A2:C"), Matrix):
-    rawData := subs("&ndash;" = NULL, rawData):
+    # 1. Collect the rows of all sheets Section_<timber type>; the name after "Section_" is the timber type
+    #    (naming rules: Tools/NODECollectSheets.mm, backlog #38)
+    rawData := NODECollectSheets("Data/TimberDimensions.xlsx", ["Section"], [["b", "number", true, 0.], ["h", "number", true, 0.]], true):
+    rawData := Matrix(rawData):
 
     # 2. Metadata definitions describing properties and default target units
     metadata := [ 

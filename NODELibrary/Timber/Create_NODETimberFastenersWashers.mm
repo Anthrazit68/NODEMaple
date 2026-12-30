@@ -19,9 +19,11 @@ proc()
           fm_dbolt, prod, bet, descr, fm_dint, fm_dext, fm_s;
     uses ExcelTools, ListTools, NODEFunctions;
 
-    # 1. Import raw data from Excel (Columns A to G, dynamic row depth)
-    rawData := convert(ExcelTools:-Import("Data/TimberFasteners.xlsx", "Washers", "A2:G"), Matrix):
-    rawData := subs("&ndash;" = NULL, rawData):
+    # 1. Collect the rows of all sheets Washer_<producer> (naming rules: Tools/NODECollectSheets.mm, backlog #38)
+    rawData := NODECollectSheets("Data/TimberFasteners.xlsx", ["Washer"], [
+        ["Producer", "text", true, ""], ["Product", "text", true, ""], ["Detailinformation", "text", true, ""],
+        ["rod", "number", true, 0.], ["d int", "number", true, 0.], ["d ext", "number", true, 0.], ["s", "number", true, 0.]]):
+    rawData := Matrix(rawData)[.., 2..-1]:      # without the sheet type
 
     # 2. Metadata describing columns, units, and engineering dimensions
     metadata := [ 
