@@ -218,6 +218,8 @@ them too; the probe (`docs/EC5-8 Headless Staged Probe.txt`, v5) is all green.
 | 35 | Installation of the Grasshopper components | The user objects had to be copied by hand. `Install Grasshopper components.cmd` (double-click) copies them to the UserObjects folder and saves replaced files (`Grasshopper/Install-Userobjects.ps1`) | user convenience | Done 2026-12-28. Later: a package for the Rhino package manager (Yak); its documentation does not mention user objects, so this needs a test first. When a component is saved the next time, paste the script with the LGPL header |
 | 36 | Split rings in the net moment of inertia | Found with #34, EC5_81.mm (`EC5_62net`): the net area deducts the groove of split rings (`A_shearconnector`), but the net moment of inertia `Inet` only deducts the bolt holes. Possibly slightly unconservative for the moment part when a connection with split rings takes moment. Deduct the groove in `Inet` as well, at its position in the section, and check with a hand calculation | calculation correctness | Open |
 | 37 | Governing clause changes between runs | Found when checking #34: when two section checks have exactly the same utilization, the governing clause and its description (`governingusedcode`, `governingdescription`) can change from run to run with the same library, e.g. "6.3.2" or "6.3 / 6.3.2" (3 of the 29 examples). The utilization is always the same. Use a fixed order for equal utilizations | reproducible reports | Open |
+| 38 | Generate the collected data sheets | The sheets `TimberFasteners` and `Washers` (TimberFasteners.xlsx) and `Timber` (TimberDimensions.xlsx) are copied by hand from the source sheets in the same file. Define names for source sheets and column headers, then generate the collected sheets automatically. Comparison 2026-12-29 (fasteners and sections, washers not compared): all values agree except `f_uk`, which is missing in the collected sheet for 145 Rothoblaas bolts and typed only there for 62 DIN 571 screws and 18 dowels; 21 Strongtie nails are not collected. Headers differ between sheets (`Type` is the product on most sheets) | data quality | Open |
+| 39 | Input from Rhino or IFC models | Main goal of COP-10. Geometry (section, length, axes, connection angles) from Rhino, VisualARQ or IFC; design forces from FEM-Design or other Grasshopper based software. Each source gets its own small adapter component, which writes the existing `member`, `members` and `loadcase` data, so the design runners stay unchanged. No structural analysis in NODEMaple | new capability | Open |
 
 Items 12 and 13 share one mechanism (a "code context": generation + national annex) and should be
 designed together, after the headless blockers (3, 5, 6) are done.
@@ -232,7 +234,7 @@ designed together, after the headless blockers (3, 5, 6) are done.
    part and generation, and two columns per annex (value and clause). The values keep their
    connection to material and Eurocode: at build time each library takes only the rows of its own
    Eurocode parts into its data file. A new annex is two new columns; the 2nd generation gets its
-   own rows in COP-10. Calculation methods that differ between annexes stay in the code.
+   own rows when it is implemented. Calculation methods that differ between annexes stay in the code.
    The lookup `…Annex:-Value` takes annex and generation from the settings of the calculation. The
    earlier fixed switch `calculations["code"] := "norwegian"` is removed.
 3. COP-9 supports 1st generation with the Norwegian annex only. Every other combination is refused
@@ -249,7 +251,7 @@ designed together, after the headless blockers (3, 5, 6) are done.
    `generation` and `national_annex` on ProjectParameters (empty = 1 and NO), passed on by the three
    design runners; the output `versions` of all four runners shows the settings the calculation used
    (line `REC|env|code|<generation>|<annex>` of NODEBridge).
-6. The 2nd generation procedures (EN 1995-1-1:2025) are implemented in COP-10.
+6. The 2nd generation procedures (EN 1995-1-1:2025) are postponed: not in COP-10, next main release at the earliest (§5.3).
 
 Annex-specific content today. The values come from the code and its comments and must be checked
 against the annex document. The single values are entered in the sheet `national annex`; "Where"
@@ -372,7 +374,17 @@ Releases are **capability- or milestone-based, not calendar-based**:
   `v1.7.0` — TimberDesignCheck GH runner;
   `v1.8.0` — fastener design, beam with opening and XML runner in
   Grasshopper, C1 baseline green (campaign COP-9);
-  later: 2nd generation Eurocodes (campaign COP-10).
+  next: calculation input from Rhino or IFC models (campaign COP-10, see below).
+
+**Milestones of campaign COP-10 (decided 2026-12-29):**
+
+1. Bug fixing: always, before new capabilities.
+2. Data sheets: the collected sheets for fasteners, washers and timber sections are generated from
+   the source sheets in the same Excel file (item 38).
+3. Main goal: geometry from Rhino or IFC models and forces from an analysis program become the input
+   of the calculations (item 39). NODEMaple does no structural analysis.
+
+Not in COP-10: 2nd generation Eurocodes; next main release at the earliest.
 - Hotfix policy: a confirmed calculation *wrongness* (not crash) may skip
   the queue — fix branch → minimum baselines → tag `v1.x.n` immediately.
   Crashes and conveniences wait their turn.
@@ -502,6 +514,7 @@ remains after deleting, push a temporary branch and delete it again.
 | 2026-12-27 | §4 | Item 34 (bolt holes in the net moment of inertia) added | Review of the calculation changes for v1.8.0 |
 | 2026-12-28 | §4, §5.1, §5.5 | Steps for publishing a release; item 35 (installation of the Grasshopper components); folder Grasshopper under the LGPL, the rest stays GPL | v1.8.0: Codeberg refused the upload (storage), and its automatic archives do not contain the workbooks. Food4Rhino does not accept the GPL for Rhino and Grasshopper content |
 | 2026-12-28 | §4, §5.1 | #34 done; items 36 (split rings in the net moment of inertia) and 37 (governing clause changes between runs); new campaign branch `COP-10-Buenos-Aires` from v1.8.1 | Bolt holes were deducted with different diameters in net area and net moment of inertia |
+| 2026-12-29 | §4, §5.3 | Milestones of COP-10; items 38 (generated data sheets) and 39 (input from Rhino or IFC models); 2nd generation Eurocodes postponed | Priorities for the campaign |
 
 ---
 
