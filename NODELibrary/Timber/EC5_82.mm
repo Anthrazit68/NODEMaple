@@ -554,10 +554,11 @@ end proc:
 
 
 calculate_alpha_rope := proc()
-	description "calculate alpha rope effect";
-	local chosenFastener, alpha_rope;
+	description "Limit of the rope effect as part of the Johansen capacity, EN 1995-1-1, 8.2.2(2)";
+	local chosenFastener, alpha_rope, fastener;
 
-	chosenFastener := WhateverYouNeed["calculations"]["structure"]["fastener"]["chosenFastener"];
+	fastener := WhateverYouNeed["calculations"]["structure"]["fastener"];
+	chosenFastener := fastener["chosenFastener"];
 	
 	if chosenFastener = "Screw" then
 		alpha_rope := 1
@@ -566,7 +567,13 @@ calculate_alpha_rope := proc()
 	elif chosenFastener = "Dowel" then
 		alpha_rope := 0
 	elif chosenFastener = "Nail" then
-		alpha_rope := 0.25		# for nails with rectangular section
+		if fastener["nailForm"] = "square / grooved" then
+			alpha_rope := 0.25			# square and grooved nails
+		elif fastener["nailSurface"] = "non smooth" then
+			alpha_rope := 0.5			# other nails, e.g. ring shank nails
+		else
+			alpha_rope := 0.15			# smooth round nails
+		end if;
 	else
 		alpha_rope := 0
 	end if;
