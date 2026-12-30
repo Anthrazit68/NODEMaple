@@ -674,15 +674,19 @@ calculate_F_axR := proc()
 		# capacity of head
 		# R_axk_n_head
 		if connection[cat("connection", n_head)] = "Timber" then		
-			if chosenFastener = "Nail" and nailSurface <> "smooth" then		# only threaded part, 8.3.2(2); unknown thread length gives no contribution
-				l_thread := evalf(t[n_head] / sin(alphaScrew) - ls + fastenervalues["l1"]);
-				if fastenervalues["l1"] > 0 and l_thread > 0 then
-					R_axk_n_head := evalf(f_axk * d * l_thread * k_rho[n_head])
-				else
-					R_axk_n_head := 0
-				end if
+			if chosenFastener = "Nail" and nailSurface = "smooth" then		# smooth shank carries in complete thickness, 8.24
+				l_thread := evalf(t[n_head] / sin(alphaScrew))
+			elif fastenervalues["l2"] > 0 then		# screw with splitted thread
+				l_thread := evalf(min(t[n_head] / sin(alphaScrew), fastenervalues["l2"]))
+			elif fastenervalues["l1"] > 0 then		# only threaded part, 8.3.2(2)
+				l_thread := evalf(t[n_head] / sin(alphaScrew) - ls + fastenervalues["l1"])
+			else		# unknown thread length gives no contribution
+				l_thread := 0
+			end if;
+			if l_thread > 0 then
+				R_axk_n_head := evalf(f_axk * d * l_thread * k_rho[n_head])
 			else
-				R_axk_n_head := evalf(f_axk * d * t[n_head] / sin(alphaScrew) * k_rho[n_head])
+				R_axk_n_head := 0
 			end if;
 			# structure["calculatedvalues"]["R_axk_n_head"] := convert(R_axk_n_head, 'units', 'kN');
 		else
