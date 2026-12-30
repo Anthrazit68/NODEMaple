@@ -14,14 +14,14 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-proc()
+NODEGuarded(proc()
     local rawData, metadata, i, outputFile, outputFilename, rowKey,
           type_set, dc_set, producer_, information_, serviceclass_, 
           hc_, t_, r_, a1_, a2_, a3t_, a3c_, a4t_, a4c_;
     uses ExcelTools, ListTools, NODEFunctions;
 
     # 1. Import raw data matrix from Excel (Columns A to N, matching the template row array range)
-    rawData := convert(ExcelTools:-Import("Data/TimberFasteners.xlsx", "Simpson SplitRing", "A3:N"), Matrix):
+    rawData := NODEImportSheet("Data/TimberFasteners.xlsx", "Simpson SplitRing", "A3:N"):
     rawData := subs("&ndash;" = NULL, rawData):
 
     # 2. Metadata configurations describing parameters and unit objects
@@ -137,4 +137,4 @@ proc()
 
     FileTools[Text][Close](outputFile);
 
-end proc():
+end proc)():

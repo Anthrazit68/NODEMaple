@@ -14,14 +14,14 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-proc()
+NODEGuarded(proc()
     local rawData, metadata, i, outputFile, outputFilename, rowKey,
           fm_withscrew, prod, bet, descr, fm_serviceclass, fm_width,
           fm_fv0k, fm_fv90k, fm_fvEGk, fm_kser0k, fm_kser90k, fm_kserEGk;
     uses ExcelTools, ListTools, NODEFunctions;
 
     # 1. Import raw matrix from Excel (Columns A to L, starting from row 2 to skip headers)
-    rawData := convert(ExcelTools:-Import("Data/TimberFasteners.xlsx", "Rothoblaas Sharp Metal", "A2:L"), Matrix):
+    rawData := NODEImportSheet("Data/TimberFasteners.xlsx", "Rothoblaas Sharp Metal", "A2:L"):
     rawData := subs("&ndash;" = NULL, rawData):
 
     # 2. Metadata describing columns, units, and engineering properties
@@ -123,4 +123,4 @@ proc()
 
     FileTools[Text][Close](outputFile);
 
-end proc():
+end proc)():

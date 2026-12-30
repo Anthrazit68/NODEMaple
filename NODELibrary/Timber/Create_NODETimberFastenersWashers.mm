@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-proc()
+NODEGuarded(proc()
     local rawData, metadata, i, outputFile, outputFilename, rowKey,
           fm_dbolt, prod, bet, descr, fm_dint, fm_dext, fm_s;
     uses ExcelTools, ListTools, NODEFunctions;
@@ -95,4 +95,4 @@ proc()
 
     FileTools[Text][Close](outputFile);
 
-end proc():
+end proc)():

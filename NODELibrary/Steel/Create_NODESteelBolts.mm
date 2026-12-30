@@ -14,13 +14,13 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-proc()
+NODEGuarded(proc()
     local rawData, metadata, boltGradesList, fubTable, fubTabTable, ftRdTabTable, asNomTable,
           i, j, outputFile, outputFilename;
     uses ExcelTools, NODEFunctions;
 
     # Dynamic import: Reads from cell A1 down to the bottom of column M
-    rawData := convert(ExcelTools:-Import("Data/TimberFasteners.xlsx", "BoltGrades", "A1:M"), Matrix):
+    rawData := NODEImportSheet("Data/TimberFasteners.xlsx", "BoltGrades", "A1:M"):
     rawData := subs("&ndash;" = NULL, rawData):
 
     # Metadata describing columns, units, and descriptions
@@ -78,4 +78,4 @@ proc()
 
     FileTools[Text][Close](outputFile);
 
-end proc(): # Executed immediately upon building
+end proc)(): # Executed immediately upon building

@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-proc()
+NODEGuarded(proc()
     local rawData, metadata, i, j, outputFile, outputFilename, rowKey,
           fm_set, fm_d, prod, bet, fm_producers, producers_connectionstypes,
           fm_descr, fm_serviceclass, prod_con_dia, fm_l, fm_MyRk, fm_faxk, 
@@ -194,4 +194,4 @@ proc()
 
     FileTools[Text][Close](outputFile);
 
-end proc():
+end proc)():

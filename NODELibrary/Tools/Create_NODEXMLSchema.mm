@@ -120,3 +120,5 @@ CreateXMLSchema := proc(xsdFilename::string, outputFilename::string)
 	FileTools[Text][WriteString](outputFile, sprintf("simple := %s:\ncomplex := %s:\n", NODESortedString(eval(simple)), NODESortedString(eval(complex))));
 	FileTools[Text][Close](outputFile);
 end proc:
+
+CreateXMLSchema := NODEGuarded(eval(CreateXMLSchema)):	# no saving after an error

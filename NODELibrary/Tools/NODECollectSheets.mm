@@ -47,7 +47,7 @@ NODECollectSheets := proc(filename::string, types::list(string), columns::list, 
 		typ := sheet[1 .. pos-1];
 		if not member(typ, types) then next end if;
 
-		raw := convert(ExcelTools:-Import(filename, sheet), Matrix);
+		raw := NODEImportSheet(filename, sheet);
 		nr, nc := LinearAlgebra:-Dimension(raw);
 		colno := table();
 		for j to nc do
