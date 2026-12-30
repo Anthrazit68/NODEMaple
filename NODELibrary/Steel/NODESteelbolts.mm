@@ -44,7 +44,7 @@ $include "Steel/Data_NODESteelbolts.mm"
         uses NODEFunctions;
 
         if assigned(f_ub[boltgrade]) and assigned(As_nom[bolt]) then
-            capacity := f_ub[boltgrade] * As_nom[bolt];
+            capacity := 0.9 * f_ub[boltgrade] * As_nom[bolt];		# EN 1993-1-8, table 3.4, k2 = 0.9, not countersunk
             capacity := convert(capacity, 'units', 'kN');
             return capacity;
         else
