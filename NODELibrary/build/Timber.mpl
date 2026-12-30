@@ -5,6 +5,7 @@
 # $include paths are relative to the NODELibrary folder.
 
 $include "Tools/NODESortedString.mm"   # deterministic Data_*.mm output
+$include "Tools/NODEImportSheet.mm"    # reading Excel; no saving after an error (backlog #41)
 $include "Tools/NODECollectSheets.mm"  # rows of the source sheets <Type>_<name> (backlog #38)
 
 $include "Tools/Create_NODENationalAnnex.mm"

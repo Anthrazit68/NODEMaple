@@ -14,12 +14,12 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-proc()
+NODEGuarded(proc()
     local rawData, metadata, dataTable, i, j, outputFile, outputFilename, materialProperties;
     uses ExcelTools, ListTools, NODEFunctions;
 
     # Read from cell A1 down to the end of data in column R
-    rawData := convert(ExcelTools:-Import("Data/Materialdata.xlsx", "timber", "A1:R"), Matrix):
+    rawData := NODEImportSheet("Data/Materialdata.xlsx", "timber", "A1:R"):
     rawData := subs("&ndash;" = NULL, rawData):
 
     metadata := [ 
@@ -65,4 +65,4 @@ proc()
     FileTools[Text][WriteString](outputFile, sprintf("dataTable := %s:\n", NODESortedString(eval(dataTable))));
     FileTools[Text][Close](outputFile);
 
-end proc():
+end proc)():

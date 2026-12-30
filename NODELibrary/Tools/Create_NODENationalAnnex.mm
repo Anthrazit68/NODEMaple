@@ -20,7 +20,7 @@
 CreateNationalAnnex := proc(eurocodes::list(string), required::list(list(string)), outputFilename::string)
 	local rawData, dataTable, annexes, i, j, key, r, outputFile;
 
-	rawData := convert(ExcelTools:-Import("Data/Materialdata.xlsx", "national annex"), Matrix);
+	rawData := NODEImportSheet("Data/Materialdata.xlsx", "national annex");
 
 	if [seq(rawData[1, j], j = 1..4)] <> ["Eurocode", "Generation", "Parameter", "Applies to"] then
 		error("sheet national annex: the first four columns must be Eurocode, Generation, Parameter, Applies to")
@@ -63,3 +63,5 @@ CreateNationalAnnex := proc(eurocodes::list(string), required::list(list(string)
 	FileTools[Text][WriteString](outputFile, sprintf("dataTable := %s:\n", NODESortedString(eval(dataTable))));
 	FileTools[Text][Close](outputFile);
 end proc:
+
+CreateNationalAnnex := NODEGuarded(eval(CreateNationalAnnex)):	# no saving after an error

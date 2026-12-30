@@ -14,9 +14,9 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-proc()
+NODEGuarded(proc()
    local data, metadata, dataTable, i, j, file, ofilename;
-   data:=convert(ExcelTools:-Import("Data/Steelprofiles.xlsx","CF SHS (Ezzat)","A4:BE"), Matrix):
+   data:=NODEImportSheet("Data/Steelprofiles.xlsx","CF SHS (Ezzat)","A4:BE"):
    data:=subs("&ndash;" = NULL,data):
 
    # This is the metadata from the spreadsheet
@@ -125,4 +125,4 @@ proc()
    FileTools[Text][WriteString](file, sprintf("dataTable := %s:\n", NODESortedString(eval(dataTable))));
    FileTools[Text][Close](file);
 
-end proc(): # () makes it run immediately at $include
+end proc)(): # () makes it run immediately at $include

@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-proc()
+NODEGuarded(proc()
     local rawData, metadata, i, outputFile, outputFilename, timberTypeKey, widthKey,
           timbertype_set, profil_b, profil_h;
     uses ExcelTools, ListTools, NODEFunctions;
@@ -74,4 +74,4 @@ proc()
 
     FileTools[Text][Close](outputFile);
 
-end proc(): # Compiled immediately when called via $include paths
+end proc)(): # Compiled immediately when called via $include paths

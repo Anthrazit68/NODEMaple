@@ -14,13 +14,13 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-proc()
+NODEGuarded(proc()
     local rawData, metadata, dataTable, dataTable1, standardsList, steelTypeToCode, i, j, 
           outputFile, outputFilename, currentStd, currentGrade, materialProperties;
     uses ExcelTools, ListTools, NODEFunctions;
 
     # Dynamic import: Reads from cell A2 down to the bottom of column J
-    rawData := convert(ExcelTools:-Import("Data/Materialdata.xlsx", "steel", "A2:J"), Matrix):
+    rawData := NODEImportSheet("Data/Materialdata.xlsx", "steel", "A2:J"):
     rawData := subs("&ndash;" = NULL, rawData):
 
     # Metadata describing columns, units, and descriptions
@@ -99,4 +99,4 @@ proc()
 
     FileTools[Text][Close](outputFile);
 
-end proc(): # Executed immediately upon building
+end proc)(): # Executed immediately upon building

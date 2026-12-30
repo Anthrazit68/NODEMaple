@@ -16,12 +16,12 @@
 
 # Create_NODEConcreteMaterial.mm
 
-proc()
+NODEGuarded(proc()
     local rawData, metadata, dataTable, i, j, outputFile, outputFilename, currentClass, concreteProperties;
     uses ExcelTools;
 
     # Dynamic import: Only reads columns A to D (the first 4 columns)
-    rawData := convert(ExcelTools:-Import("Data/Materialdata.xlsx", "concrete", "A1:D"), Matrix):
+    rawData := NODEImportSheet("Data/Materialdata.xlsx", "concrete", "A1:D"):
     rawData := subs("&ndash;" = NULL, rawData):
 
     # Metadata describing columns, units, and descriptions for the first 4 columns
@@ -62,4 +62,4 @@ proc()
 
     FileTools[Text][Close](outputFile);
 
-end proc(): # Executed immediately upon building
+end proc)(): # Executed immediately upon building
