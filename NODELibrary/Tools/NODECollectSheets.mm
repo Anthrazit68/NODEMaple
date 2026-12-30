@@ -14,7 +14,26 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# Build tool, not part of a library. Naming rules of the source sheets:
+# Build tools, not part of a library.
+
+# Sheet names of an Excel file. ExcelTools:-WorkbookData only works in the Maple window.
+# The script sends the list twice; if the copies differ, the text was damaged on the way.
+NODESheetNames := proc(filename::string)
+	local attempt, r, s, n;
+	for attempt to 3 do
+		r := ssystem(cat("powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/Get-SheetNames.ps1 -Path \"", filename, "\""));
+		s := StringTools:-Trim(r[2]);
+		n := length(s)/2;
+		if r[1] = 0 and type(n, posint) and n > 2 and s[1 .. n] = s[n+1 .. -1] and s[n-1 .. n] = "//" then
+			return StringTools:-Split(s[1 .. n-2], "/")
+		end if;
+		printf("  NOTE: %s, sheet names could not be read, new attempt\n", filename);
+		Threads:-Sleep(1);
+	end do;
+	error "%1: sheet names not readable: %2", filename, r[2]
+end proc:
+
+# NODECollectSheets: naming rules of the source sheets:
 #   sheet  : <Type>_<name>, e.g. Screw_ESSVE; sheets without a listed type are ignored
 #   row 1  : headers. Columns are found by their header, the order is free.
 #            A header in parentheses, e.g. (def), and a column without a header are notes.
@@ -27,19 +46,14 @@
 # sheetnameastype : true = the first value of a row is the name after the underscore instead of the type
 # Returns a list of rows [type, value of column 1, value of column 2, ...]
 NODECollectSheets := proc(filename::string, types::list(string), columns::list, sheetnameastype := false)
-	local sheets, sheet, typ, pos, raw, nr, nc, heads, colno, j, h, i, c, k, v, row, rows, names, n0, isempty, r;
+	local sheets, sheet, typ, pos, raw, nr, nc, heads, colno, j, h, i, c, k, v, row, rows, names, n0, isempty;
 
 	isempty := v -> evalb(v = NULL or v = "" or (type(v, string) and StringTools:-Trim(v) = "") or type(v, undefined));
 	names := map2(op, 1, columns);
 	rows := table();
 	n0 := 0;
 
-	# sheet names: ExcelTools:-WorkbookData only works in the Maple window
-	r := ssystem(cat("powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/Get-SheetNames.ps1 -Path \"", filename, "\""));
-	if r[1] <> 0 then
-		error "%1: sheet names not readable: %2", filename, r[2]
-	end if;
-	sheets := remove(`=`, map(StringTools:-Trim, StringTools:-Split(r[2], "\n")), "");
+	sheets := NODESheetNames(filename);
 
 	for sheet in sheets do
 		pos := StringTools:-FirstFromLeft("_", sheet);
