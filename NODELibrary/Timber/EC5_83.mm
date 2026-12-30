@@ -492,8 +492,10 @@ calculate_t := proc()
 
 		t_pen := evalf(t_pen);
 
-		# check if thread length is shorter than penetration depth (just screws)
-		if structure["fastener"]["chosenFastener"] = "Screw" then
+		fastenervalues["t_pen_total"] := t_pen;		# penetration depth including unthreaded part, for check acc. to 8.3.2(7)
+
+		# check if thread length is shorter than penetration depth (screws, and ring shank nails with known thread length, 8.3.2(2))
+		if structure["fastener"]["chosenFastener"] = "Screw" or (structure["fastener"]["chosenFastener"] = "Nail" and fastenervalues["l1"] > 0) then
 
 			if fastenervalues["l1"] < t_pen then
 				t_pen := fastenervalues["l1"] - l_tip;
@@ -550,7 +552,7 @@ calculate_F_axR := proc()
 	description "calculate F_axR for nails and screws";
 
 	local calculatedFastener, chosenFastener, t, t_pen, n_tip, rho_k, connection, nailSurface, d, dh, f_axk, f_headk, f_tensk, washer_N_axk, screwWithWasher, alphaScrew, calculateAsNail;
-	local F_axRk, F_axRd, F_axRd_fastener, k_rho, R_axk, R_headk, k_d, n_head, R_axk_n_head, gamma_M, k_mod, ls;
+	local F_axRk, F_axRd, F_axRd_fastener, k_rho, R_axk, R_headk, k_d, n_head, R_axk_n_head, gamma_M, k_mod, ls, t_pen_check, l_thread, k_rho_nail;
 	local fastener, structure, materialdataAll, sectiondataAll, warnings, comments, fastenervalues, numberOfFasteners, k_ef;
 
 	# define local variables
@@ -592,13 +594,33 @@ calculate_F_axR := proc()
 	n_tip := fastenervalues["n_tip"];
 	n_head := fastenervalues["n_head"];
 	t_pen := fastenervalues["t_pen"];
+	t_pen_check := t_pen;
+
+	# nail with thread length in the database is a ring shank nail, independent of the chosen surface
+	if chosenFastener = "Nail" and fastenervalues["l1"] > 0 then
+		nailSurface := "non smooth";
+		t_pen_check := fastenervalues["t_pen_total"]
+	end if;
 	
 	# modification factor for f_axk, which is defined for timber with 350 kg/m3
 	# for screws: (8.39) uses rho_k ^ 0.8, (8.40b) uses the same formula
-	# for nails:  (8.26) uses rho_k ^ 2
+	# for smooth nails: (8.25), (8.26) use rho_k ^ 2
+	# for other nails:  0.8 for higher densities (e.g. ETA-22/0002), 2 for lower densities is on the safe side
 	if chosenFastener = "Nail" then
-		k_rho[n_tip] := evalf((rho_k[n_tip] / (350.0 * Unit(('kg')/'m'^3))) ^ 2); 	
-		k_rho[n_head] := evalf((rho_k[n_head] / (350.0 * Unit(('kg')/'m'^3))) ^ 2); 
+		k_rho_nail := proc(n)
+			local r;
+			if n = 0 then		# no timber part, e.g. steel plate
+				return 1
+			end if;
+			r := evalf(rho_k[n] / (350.0 * Unit(('kg')/'m'^3)));
+			if nailSurface <> "smooth" and r > 1 then
+				return r ^ 0.8
+			else
+				return r ^ 2
+			end if
+		end proc;
+		k_rho[n_tip] := k_rho_nail(n_tip);
+		k_rho[n_head] := k_rho_nail(n_head);
 		
 	elif chosenFastener = "Screw" then
 		k_rho[n_tip] := evalf((rho_k[n_tip] / (350.0 * Unit(('kg')/'m'^3))) ^ 0.8); 	
@@ -633,26 +655,35 @@ calculate_F_axR := proc()
 
 		R_axk := evalf(f_axk * d * t_pen * k_rho[n_tip]);		# (8.23), (8.24) part with the tip of the nail, same formula for all nails
 
-		# check if t_pen is sufficient
+		# check if penetration depth is sufficient
 		# 8.3.2 (7)
 		if calculatedFastener = "Nail" and nailSurface = "smooth" then
-			if t_pen < 8 * d then
+			if t_pen_check < 8 * d then
 				R_axk := 0			
-			elif t_pen < 12 * d then
-				R_axk := R_axk * (t_pen / (4 * d) - 2)
+			elif t_pen_check < 12 * d then
+				R_axk := R_axk * (t_pen_check / (4 * d) - 2)
 			end if;
 		else
-			if t_pen < 6 * d then
+			if t_pen_check < 6 * d then
 				R_axk := 0
-			elif t_pen < 8 * d then
-				R_axk := R_axk * (t_pen / (2 * d) - 3)			
+			elif t_pen_check < 8 * d then
+				R_axk := R_axk * (t_pen_check / (2 * d) - 3)			
 			end if;			
 		end if;	
 
 		# capacity of head
 		# R_axk_n_head
 		if connection[cat("connection", n_head)] = "Timber" then		
-			R_axk_n_head := evalf(f_axk * d * t[n_head] / sin(alphaScrew) * k_rho[n_head]);
+			if chosenFastener = "Nail" and nailSurface <> "smooth" then		# only threaded part, 8.3.2(2); unknown thread length gives no contribution
+				l_thread := evalf(t[n_head] / sin(alphaScrew) - ls + fastenervalues["l1"]);
+				if fastenervalues["l1"] > 0 and l_thread > 0 then
+					R_axk_n_head := evalf(f_axk * d * l_thread * k_rho[n_head])
+				else
+					R_axk_n_head := 0
+				end if
+			else
+				R_axk_n_head := evalf(f_axk * d * t[n_head] / sin(alphaScrew) * k_rho[n_head])
+			end if;
 			# structure["calculatedvalues"]["R_axk_n_head"] := convert(R_axk_n_head, 'units', 'kN');
 		else
 			R_axk_n_head := 0
