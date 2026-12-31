@@ -548,10 +548,42 @@ end proc:
 
 # 8.3.2, 8.7.2
 
+# Capacity of the washer (backlog #40): head pull-through of a washer made for the screw with the density
+# factor k_rho, otherwise the contact area with 3 f_c,90,k of the timber, EN 1995-1-1, 8.5.2(2)
+washerCapacity := proc(n_head, k_rho)
+	description "Capacity of the washer in the actual timber";
+	local fastener, fastenervalues, connection, materialdataAll, n, f, f_c90k;
+
+	fastener := WhateverYouNeed["calculations"]["structure"]["fastener"];
+	connection := WhateverYouNeed["calculations"]["structure"]["connection"];
+	fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
+	materialdataAll := WhateverYouNeed["materialdataAll"];
+
+	if fastenervalues["washer_rule"] = "head" then
+		return fastenervalues["washer_N_axk"] * k_rho
+	end if;
+
+	# a bolt has washers on both sides: the weaker timber decides
+	f_c90k := [];
+	for n in `if`(fastener["chosenFastener"] = "Bolt", ["1", "2"], [n_head]) do
+		if connection[cat("connection", n)] = "Timber" then
+			f := materialdataAll[n]["f_c90k"];
+			if type(f, 'with_unit') then
+				f_c90k := [op(f_c90k), convert(convert(f, 'units', 'N'/'mm^2'), 'unit_free')]
+			end if;
+		end if;
+	end do;
+	if f_c90k = [] then
+		return fastenervalues["washer_N_axk"]
+	end if;
+	return evalf(fastenervalues["washer_N_axk"] * min(op(f_c90k)) / 2.5)
+end proc:
+
+
 calculate_F_axR := proc()
 	description "calculate F_axR for nails and screws";
 
-	local calculatedFastener, chosenFastener, t, t_pen, n_tip, rho_k, connection, nailSurface, d, dh, f_axk, f_headk, f_tensk, washer_N_axk, screwWithWasher, alphaScrew, calculateAsNail;
+	local calculatedFastener, chosenFastener, t, t_pen, n_tip, rho_k, connection, nailSurface, d, dh, f_axk, f_headk, f_tensk, screwWithWasher, alphaScrew, calculateAsNail;
 	local F_axRk, F_axRd, F_axRd_fastener, k_rho, R_axk, R_headk, k_d, n_head, R_axk_n_head, gamma_M, k_mod, ls, t_pen_check, l_thread, k_rho_nail;
 	local fastener, structure, materialdataAll, sectiondataAll, warnings, comments, fastenervalues, numberOfFasteners, k_ef;
 
@@ -582,7 +614,6 @@ calculate_F_axR := proc()
 	f_axk := fastenervalues["f_axk"];
 	f_headk := fastenervalues["f_headk"];
 	f_tensk := fastenervalues["f_tensk"];
-	washer_N_axk := fastenervalues["washer_N_axk"];
 	alphaScrew := fastener["alphaScrew"];
 	ls := fastener["fastener_ls"];			# length of fastener
 
@@ -700,7 +731,7 @@ calculate_F_axR := proc()
 		end if;
 		if connection[cat("connection", n_head)] = "Timber" then
 			if screwWithWasher = "true" and assigned(fastenervalues["washer_N_axk"]) then		# for some 6mm screws there could be washer (just Rothoblaas HBS for the moment)
-				R_headk := washer_N_axk * k_rho[n_head];
+				R_headk := washerCapacity(n_head, k_rho[n_head]);
 			else
 				R_headk := f_headk * dh^2 * k_rho[n_head];
 			end if;
@@ -773,7 +804,7 @@ calculate_F_axR := proc()
 			end if;
 			
 			if screwWithWasher = "true" and assigned(fastenervalues["washer_N_axk"]) then		# 6mm screws could be with washers (just Rothoblaas HBS for the moment)
-				R_headk := washer_N_axk * k_rho[n_head];
+				R_headk := washerCapacity(n_head, k_rho[n_head]);
 			else
 				R_headk := f_headk * dh^2 * k_rho[n_head];		# 8.40b
 			end if;
@@ -799,7 +830,7 @@ calculate_F_axR := proc()
 		if not assigned(fastenervalues["washer_N_axk"]) then
 			error "a bolt needs a washer (washerProducer / washerProduct): its axial capacity comes from the washer";
 		end if;
-		R_headk := washer_N_axk * k_rho[n_head];
+		R_headk := washerCapacity(n_head, k_rho[n_head]);
 		F_axRk := evalf(min(f_tensk, R_headk))
 		
 	end if;

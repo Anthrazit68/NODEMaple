@@ -598,7 +598,7 @@ NODETimberGUI := module()
 
         # define default units for unit checks
         var_units := WhateverYouNeed["componentvariables"]["var_units"];	
-        var_units["mm"] := var_units["mm"] union {"bout", "fastener_d", "fastener_ls", "fastener_dh", "connectionInsideTolerance", "SharpMetalLength", "SplitRingdc", "ToothedPlate", "length"};
+        var_units["mm"] := var_units["mm"] union {"bout", "fastener_d", "fastener_ls", "fastener_dh", "connectionInsideTolerance", "SharpMetalLength", "SplitRingdc", "SplitRinghc", "ToothedPlate", "length"};
         var_units["arcdeg"] := var_units["arcdeg"] union {"graindirection", "alphaScrew", "radial_", "angle"};
 
         var_connection_cut := {"cutleft1", "cutleft2", "cutright1", "cutright2", "cutleftsteel", "cutrightsteel"};
@@ -703,6 +703,7 @@ NODETimberGUI := module()
             # in the Maple window only when missing, as ReadComponentsSpecific_fastener already did it
             InitFastenervalues(WhateverYouNeed);	# NODETimberLibrary, backlog #3
             checkNailSettings(WhateverYouNeed);		# NODETimberLibrary, backlog #44
+            checkWasher(WhateverYouNeed);			# backlog #40
             fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];	# the table may have been created just now
 
             checkServiceclass(WhateverYouNeed);	# Annex
@@ -1283,6 +1284,7 @@ NODETimberGUI := module()
         if structure["opening"]["reinforcement"] = "interior" then
             InitFastenervalues(WhateverYouNeed);
             checkNailSettings(WhateverYouNeed);		# backlog #44
+            checkWasher(WhateverYouNeed);			# backlog #40
             fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
         end if;
 
