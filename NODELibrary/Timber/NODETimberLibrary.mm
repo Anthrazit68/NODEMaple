@@ -131,7 +131,14 @@ LookupFastenervalues := proc(fastener::table, fastenervalues::table)
 		fastenervalues["washer_dext"] := eval(NODETimberFastenersWashers:-dext[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
 		fastenervalues["washer_s"] := eval(NODETimberFastenersWashers:-s[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
 		fastenervalues["washer_A_ef"] := eval(NODETimberFastenersWashers:-A_ef(d_, fastener["washerProducer"], fastener["washerProduct"]));
-		fastenervalues["washer_N_axk"] := eval(NODETimberFastenersWashers:-N_axk(d_, fastener["washerProducer"], fastener["washerProduct"]));
+		# "head": washer made for this screw, head pull-through of the ETA; "area": contact area, 8.5.2(2) (backlog #40)
+		if fastener["chosenFastener"] = "Screw" and member(fastener["fastenerProduct"], NODETimberFastenersWashers:-screws[d_, fastener["washerProducer"], fastener["washerProduct"]]) then
+			fastenervalues["washer_rule"] := "head";
+			fastenervalues["washer_N_axk"] := eval(NODETimberFastenersWashers:-N_axk(d_, fastener["washerProducer"], fastener["washerProduct"]))
+		else
+			fastenervalues["washer_rule"] := "area";
+			fastenervalues["washer_N_axk"] := eval(NODETimberFastenersWashers:-N_axk_area(d_, fastener["washerProducer"], fastener["washerProduct"]))
+		end if;
 	end if;
 
 	if assigned(fastener["ShearConnector"]) then
@@ -212,6 +219,30 @@ checkNailSettings := proc(WhateverYouNeed::table)
 			Alert(cat(k, " is set to ", fastener[k], ", but ", product, " is ", fromProduct[k]), WhateverYouNeed["warnings"], -2)
 		end if;
 	end do;
+	return NULL
+end proc:
+
+
+# checkWasher: CORE (backlog #40). Washers for countersunk screws (e.g. HUS) are not made for bolts,
+# and they fit certain screws only. The choice is kept and calculated with the contact area, but reported.
+checkWasher := proc(WhateverYouNeed::table)
+	description "Does the washer fit the fastener";
+	local fastener, d_, fits;
+
+	fastener := WhateverYouNeed["calculations"]["structure"]["fastener"];
+	if not type(fastener, table) or not assigned(fastener["washerProducer"]) or fastener["washerProducer"] = "false" then
+		return NULL
+	end if;
+	d_ := convert(fastener["fastener_d"], 'unit_free');
+	fits := NODETimberFastenersWashers:-screws[d_, fastener["washerProducer"], fastener["washerProduct"]];
+	if not type(fits, set) then
+		return NULL
+	end if;
+	if fastener["chosenFastener"] = "Bolt" and fits <> {} then
+		Alert(cat("washer ", fastener["washerProduct"], " is made for countersunk screws, not for bolts"), WhateverYouNeed["warnings"], -2)
+	elif fastener["chosenFastener"] = "Screw" and fastener["screwWithWasher"] = "true" and not member(fastener["fastenerProduct"], fits) then
+		Alert(cat("washer ", fastener["washerProduct"], " is not made for screw ", fastener["fastenerProduct"]), WhateverYouNeed["warnings"], -2)
+	end if;
 	return NULL
 end proc:
 
@@ -592,7 +623,10 @@ SetComboFasteners := proc(n::integer)
 	SetProperty("CheckBox_screwWithWasher", 'enabled', "false");
 	if chosenFastener = "Bolt" then
 		if dummy = 55 then	# change from fastener, diameter or something else
-			items := sort(convert(NODETimberFastenersWashers:-producers[convert(d, 'unit_free')], list), lexorder);
+			items := NODETimberFastenersWashers:-producersFor("Bolt", d);
+			if items = [] then		# no washer in the database, the calculation reports it
+				items := ["false"]
+			end if;
 			SetProperty("ComboBox_washerProducer", 'itemList', items);
 			SetProperty("ComboBox_washerProducer", 'selectedIndex', 0);
 			dummy := 6
@@ -601,7 +635,10 @@ SetComboFasteners := proc(n::integer)
 		washerProducer := GetProperty("ComboBox_washerProducer", 'value');
 		# changed washer producer
 		if dummy = 6 then	
-			items := sort(convert(NODETimberFastenersWashers:-producer_products[convert(d, 'unit_free'), washerProducer], list), lexorder);
+			items := NODETimberFastenersWashers:-productsFor("Bolt", d, washerProducer);
+			if items = [] then
+				items := ["false"]
+			end if;
 			SetProperty("ComboBox_washerProduct", 'itemList', items);
 			SetProperty("ComboBox_washerProduct", 'selectedIndex', 0);
 			dummy := 61
@@ -618,8 +655,8 @@ SetComboFasteners := proc(n::integer)
 			foundvalue := "";
 			for val in NODETimberFastenersWashers:-producer_products[convert(d, 'unit_free'), fastenerProducer] do
 				
-				# type of screw must match text in detailinformation of washer
-				if member(fastenerProduct, NODETimberFastenersWashers:-detailinformation[convert(d, 'unit_free'), fastenerProducer, val]) = true then
+				# the washer names the screws it fits
+				if member(fastenerProduct, NODETimberFastenersWashers:-screws[convert(d, 'unit_free'), fastenerProducer, val]) then
 					foundvalue := val;
 				end if;		
 				
@@ -631,19 +668,11 @@ SetComboFasteners := proc(n::integer)
 				if GetProperty("CheckBox_screwWithWasher", 'value') = "true" then
 					SetVisibilityWasher("activate");
 
-					# find Washer Producer
-					for ind, val in GetProperty("ComboBox_washerProducer", 'itemList') do
-						if val = fastenerProducer then
-							SetProperty("ComboBox_washerProducer", 'selectedIndex', ind-1)
-						end if;
-					end do;
-					
-					# find matching Washer Product
-					for ind, val in GetProperty("ComboBox_washerProduct", 'itemList') do
-						if val = foundvalue then
-							SetProperty("ComboBox_washerProduct", 'selectedIndex', ind-1)
-						end if;
-					end do;
+					# the washer follows from the screw
+					SetProperty("ComboBox_washerProducer", 'itemList', [fastenerProducer]);
+					SetProperty("ComboBox_washerProducer", 'selectedIndex', 0);
+					SetProperty("ComboBox_washerProduct", 'itemList', [foundvalue]);
+					SetProperty("ComboBox_washerProduct", 'selectedIndex', 0);
 				else
 					SetVisibilityWasher("deactivate")
 				end if;
@@ -829,13 +858,20 @@ SetComboFastenersAfterXMLImport := proc(WhateverYouNeed::table)
 			SetProperty("CheckBox_screwWithWasher", 'value', "false");
 		end if;
 	else
+		SetProperty("CheckBox_screwWithWasher", 'enabled', "true");
+		SetProperty("CheckBox_screwWithWasher", 'value', "true");
 	end if;
 	
 	if washerProducer = "false" then
 		SetProperty("ComboBox_washerProducer", 'enabled', "false");
 	else
 		SetProperty("ComboBox_washerProducer", 'enabled', "true");
-		SetProperty("ComboBox_washerProducer", 'itemList', sort(convert(NODETimberFastenersWashers:-producers[convert(d, 'unit_free')], list), lexorder));
+		# the choice of the file stays, even if the washer is not made for the fastener (checkWasher reports it)
+		items := NODETimberFastenersWashers:-producersFor(chosenFastener, d);
+		if not member(washerProducer, items) then
+			items := [op(items), washerProducer]
+		end if;
+		SetProperty("ComboBox_washerProducer", 'itemList', items);
 		dummy := GetProperty("ComboBox_washerProducer", 'itemlist');
 		if member(washerProducer, dummy, 'pos') then
 			SetProperty("ComboBox_washerProducer", 'selectedindex', pos-1)
@@ -846,7 +882,11 @@ SetComboFastenersAfterXMLImport := proc(WhateverYouNeed::table)
 		SetProperty("ComboBox_washerProduct", 'enabled', "false");
 	else
 		SetProperty("ComboBox_washerProduct", 'enabled', "true");
-		SetProperty("ComboBox_washerProduct", 'itemList', sort(convert(NODETimberFastenersWashers:-producer_products[convert(d, 'unit_free'), washerProducer], list), lexorder));
+		items := NODETimberFastenersWashers:-productsFor(chosenFastener, d, washerProducer);
+		if not member(washerProduct, items) then
+			items := [op(items), washerProduct]
+		end if;
+		SetProperty("ComboBox_washerProduct", 'itemList', items);
 		dummy := GetProperty("ComboBox_washerProduct", 'itemlist');
 		if member(washerProduct, dummy, 'pos') then
 			SetProperty("ComboBox_washerProduct", 'selectedindex', pos-1)

@@ -16,13 +16,14 @@
 
 NODEGuarded(proc()
     local rawData, metadata, i, outputFile, outputFilename, rowKey,
-          fm_dbolt, prod, bet, descr, fm_dint, fm_dext, fm_s;
+          fm_dbolt, prod, bet, descr, fm_dint, fm_dext, fm_s, fm_screws, fm_fhead, screws;
     uses ExcelTools, ListTools, NODEFunctions;
 
     # 1. Collect the rows of all sheets Washer_<producer> (naming rules: Tools/NODECollectSheets.mm, backlog #38)
     rawData := NODECollectSheets("Data/TimberFasteners.xlsx", ["Washer"], [
         ["Producer", "text", true, ""], ["Product", "text", true, ""], ["Detailinformation", "text", true, ""],
-        ["rod", "number", true, 0.], ["d int", "number", true, 0.], ["d ext", "number", true, 0.], ["s", "number", true, 0.]]):
+        ["rod", "number", true, 0.], ["d int", "number", true, 0.], ["d ext", "number", true, 0.], ["s", "number", true, 0.],
+        ["Screws", "text", false, ""], ["fhead,k", "number", false, 0.]]):
     rawData := Matrix(rawData)[.., 2..-1]:      # without the sheet type
 
     # 2. Metadata describing columns, units, and engineering dimensions
@@ -34,6 +35,8 @@ NODEGuarded(proc()
         ,[E, "fm_dint", (mm), "Internal washer diameter"]
         ,[F, "fm_dext", (mm), "External washer diameter"]
         ,[G, "fm_s", (mm), "Washer thickness"]
+        ,[H, "fm_screws", 1, "Screw products the washer fits (separated by ;), empty = washer for bolts (backlog #40)"]
+        ,[I, "fm_fhead", (N/mm^2), "Head pull-through parameter of the washer, rho_k = 350 kg/m3, with d ext"]
     ]:
 
     # 3. Initialize database lookup tables and sets
@@ -44,6 +47,8 @@ NODEGuarded(proc()
     fm_dint := table();
     fm_dext := table();
     fm_s := table();
+    fm_screws := table();
+    fm_fhead := table();
 
     # 4. Map matrix and populate relational indices via single scan pass
     for i from 1 to numelems(rawData[..,1]) do
@@ -77,6 +82,17 @@ NODEGuarded(proc()
             if not assigned(fm_s[rowKey]) then fm_s[rowKey] := {}; end if;
             fm_s[rowKey] := fm_s[rowKey] union {rawData[i,7] * Unit('mm')};
 
+            # washer for screws: products it fits and head pull-through parameter, both or none
+            screws := {op(map(StringTools:-Trim, StringTools:-Split(`if`(rawData[i,8] = 0 or rawData[i,8] = 0., "", rawData[i,8]), ";")))} minus {""};
+            if evalb(screws = {}) <> evalb(rawData[i,9] = 0) then
+                error "washer %1 %2, d %3: Screws and fhead,k have to be given together", rawData[i,2], rawData[i,1], rawData[i,4]
+            end if;
+            if assigned(fm_screws[rowKey]) then
+                error "washer %1 %2, d %3 is given twice", rawData[i,2], rawData[i,1], rawData[i,4]
+            end if;
+            fm_screws[rowKey] := screws;
+            fm_fhead[rowKey] := rawData[i,9] * Unit('N/mm^2');
+
         end if;
     end do:
 
@@ -92,6 +108,9 @@ NODEGuarded(proc()
     FileTools[Text][WriteString](outputFile, sprintf("fm_dint := %s:\n", NODESortedString(eval(fm_dint))));
     FileTools[Text][WriteString](outputFile, sprintf("fm_dext := %s:\n", NODESortedString(eval(fm_dext))));
     FileTools[Text][WriteString](outputFile, sprintf("fm_s := %s:\n", NODESortedString(eval(fm_s))));
+
+    FileTools[Text][WriteString](outputFile, sprintf("fm_screws := %s:\n", NODESortedString(eval(fm_screws))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_fhead := %s:\n", NODESortedString(eval(fm_fhead))));
 
     FileTools[Text][Close](outputFile);
 
