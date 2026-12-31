@@ -15,8 +15,9 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 NODEGuarded(proc()
-   local data, metadata, dataTable, properties, i, j, file, ofilename;
-   data:=NODEImportSheet("Data/Steelprofiles.xlsx","H_complete","A4:BE"):
+   local data, sheet, metadata, dataTable, properties, i, j, file, ofilename;
+   # the sheets of the single profile types, one below the other (backlog #52)
+   data := < seq(NODEImportSheet("Data/Steelprofiles.xlsx", sheet, "A4:BE"), sheet in ["HE A (Ezzat)", "HE B (Ezzat)", "HE M (Ezzat)"]) >:
    data:=subs("&ndash;" = NULL,data):
 
    # This is the metadata from the spreadsheet
