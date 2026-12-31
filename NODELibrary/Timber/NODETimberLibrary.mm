@@ -188,6 +188,48 @@ InitFastenervalues := proc(WhateverYouNeed::table)
 end proc:
 
 
+# checkNailSettings: CORE (backlog #44). Form and surface of a nail belong to the product.
+# Missing settings are taken from the database; settings chosen by the user are kept, but reported.
+checkNailSettings := proc(WhateverYouNeed::table)
+	description "Form and surface of the nail from the chosen product";
+	local fastener, producer, product, k, fromProduct;
+
+	fastener := WhateverYouNeed["calculations"]["structure"]["fastener"];
+	if not type(fastener, table) or fastener["chosenFastener"] <> "Nail" then
+		return NULL
+	end if;
+	producer := fastener["fastenerProducer"];
+	product := fastener["fastenerProduct"];
+	if not assigned(NODETimberFasteners:-nailForm[producer, product]) then
+		return NULL
+	end if;
+
+	fromProduct := table(["nailForm" = NODETimberFasteners:-nailForm[producer, product], "nailSurface" = NODETimberFasteners:-nailSurface[producer, product]]);
+	for k in ["nailForm", "nailSurface"] do
+		if not assigned(fastener[k]) or fastener[k] = "false" or fastener[k] = "" then
+			fastener[k] := fromProduct[k]
+		elif fastener[k] <> fromProduct[k] then		# level -2: recorded, no popup at every calculation
+			Alert(cat(k, " is set to ", fastener[k], ", but ", product, " is ", fromProduct[k]), WhateverYouNeed["warnings"], -2)
+		end if;
+	end do;
+	return NULL
+end proc:
+
+
+# PRESENTATION: show form and surface of a nail in the comboboxes
+SetComboNailSettings := proc(nailForm, nailSurface)
+	description "Select nail form and surface in the comboboxes";
+	local pos;
+	if member(nailForm, GetProperty("ComboBox_nailForm", 'itemlist'), 'pos') then
+		SetProperty("ComboBox_nailForm", 'selectedindex', pos-1)
+	end if;
+	if member(nailSurface, GetProperty("ComboBox_nailSurface", 'itemlist'), 'pos') then
+		SetProperty("ComboBox_nailSurface", 'selectedindex', pos-1)
+	end if;
+	return NULL
+end proc:
+
+
 ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
 	description "Subroutine for ReadeComponentsSpecific, EC5_8, fasteners: reads the GUI into fastener (PRESENTATION side)";
 
@@ -511,6 +553,9 @@ SetComboFasteners := proc(n::integer)
 		items := round~(convert~(NODETimberFasteners:-l[fastenerProducer, fastenerProduct, convert(d, 'unit_free')], 'unit_free'));
 		SetProperty("ComboBox_fastener_ls", 'itemList', items);
 		SetProperty("ComboBox_fastener_ls", 'selectedIndex', 0);
+		if chosenFastener = "Nail" and assigned(NODETimberFasteners:-nailForm[fastenerProducer, fastenerProduct]) then	# backlog #44
+			SetComboNailSettings(NODETimberFasteners:-nailForm[fastenerProducer, fastenerProduct], NODETimberFasteners:-nailSurface[fastenerProducer, fastenerProduct])
+		end if;
 
 		dummy := 45;		# changed diameter or product -> ls og dh need to be changed, washer needs to be checked and probably changed
 	end if;
@@ -663,18 +708,18 @@ SetComboFastenersAfterXMLImport := proc(WhateverYouNeed::table)
 		SetProperty("ComboBox_nailSurface", 'enabled', "true");
 		SetProperty("CheckBox_calculateAsNail", 'enabled', "true");
 #		SetProperty("Slider_alphaScrew", 'enabled', "true");
+		# settings of the file; missing ones from the product (backlog #44)
 		nailForm := fastener["nailForm"];
 		nailSurface := fastener["nailSurface"];
-
-		dummy := GetProperty("ComboBox_nailForm", 'itemlist');
-		if member(nailForm, dummy, 'pos') then
-			SetProperty("ComboBox_nailForm", 'selectedindex', pos-1)		
+		if assigned(NODETimberFasteners:-nailForm[fastener["fastenerProducer"], fastener["fastenerProduct"]]) then
+			if nailForm = "false" then
+				nailForm := NODETimberFasteners:-nailForm[fastener["fastenerProducer"], fastener["fastenerProduct"]]
+			end if;
+			if nailSurface = "false" then
+				nailSurface := NODETimberFasteners:-nailSurface[fastener["fastenerProducer"], fastener["fastenerProduct"]]
+			end if;
 		end if;
-
-		dummy := GetProperty("ComboBox_nailSurface", 'itemlist');
-		if member(nailSurface, dummy, 'pos') then
-			SetProperty("ComboBox_nailSurface", 'selectedindex', pos-1)		
-		end if;
+		SetComboNailSettings(nailForm, nailSurface);
 			
 	elif chosenFastener = "Screw" then
 		SetProperty("CheckBox_calculateAsNail", 'enabled', "true");

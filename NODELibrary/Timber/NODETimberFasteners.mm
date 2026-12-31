@@ -21,14 +21,14 @@ NODETimberFasteners := module()
     # Exported API boundaries accessed directly by worksheet GUI or structural checks
     export fasteners, producers, producer_products, fasteners_producers, fasteners_products,
            detailinformation, serviceclass, d, l, fasteners_d, dh, l1, l2, M_yRk, f_axk, f_headk, f_tensk,
-           f_uk, b_max,
+           f_uk, b_max, nailForm, nailSurface,
            # Query API (same call shapes as NODESteelMaterial / NODESteelProfiles)
            Property;
 
     # Module-level encapsulated tables and variables - zero global contamination
     local metadata, fm, fm_d, prod, bet, fm_producers, producers_connectionstypes,
           fm_descr, fm_serviceclass, prod_con_dia, fm_l, fm_MyRk, fm_faxk,
-          fm_fheadk, fm_ftensk, fm_dh, fm_l1, fm_l2, fm_fuk, fm_Bmax;
+          fm_fheadk, fm_ftensk, fm_dh, fm_l1, fm_l2, fm_fuk, fm_Bmax, fm_nailForm, fm_nailSurface;
 
 # $include MUST be placed at the absolute start of line column 1 to build correctly
 $include "Timber/Data_NODETimberFasteners.mm"
@@ -53,6 +53,8 @@ $include "Timber/Data_NODETimberFasteners.mm"
     f_tensk             := eval(fm_ftensk);
     f_uk                := eval(fm_fuk);
     b_max               := eval(fm_Bmax);
+    nailForm            := eval(fm_nailForm);		# text, index producer, product
+    nailSurface         := eval(fm_nailSurface);
 
     # -----------------------------------------------------------------------
     # Property : unified query interface, mirroring the material/profile API

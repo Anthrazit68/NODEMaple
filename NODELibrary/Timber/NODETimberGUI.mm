@@ -702,6 +702,7 @@ NODETimberGUI := module()
             # create and fill fastenervalues from the catalogue if missing (headless runs);
             # in the Maple window only when missing, as ReadComponentsSpecific_fastener already did it
             InitFastenervalues(WhateverYouNeed);	# NODETimberLibrary, backlog #3
+            checkNailSettings(WhateverYouNeed);		# NODETimberLibrary, backlog #44
             fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];	# the table may have been created just now
 
             checkServiceclass(WhateverYouNeed);	# Annex
@@ -1281,6 +1282,7 @@ NODETimberGUI := module()
         # screw values from the catalogue if missing (headless runs), as Main_EC5_8 (backlog #26)
         if structure["opening"]["reinforcement"] = "interior" then
             InitFastenervalues(WhateverYouNeed);
+            checkNailSettings(WhateverYouNeed);		# backlog #44
             fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
         end if;
 
