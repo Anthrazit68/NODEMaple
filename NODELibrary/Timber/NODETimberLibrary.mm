@@ -163,6 +163,35 @@ LookupFastenervalues := proc(fastener::table, fastenervalues::table)
 end proc:
 
 
+# missingInDatabase: CORE (backlog #51). Files can name products or sizes that were removed from the database.
+# Returns a message for the user, or "" if the fastener is in the database.
+missingInDatabase := proc(fastener::table)
+	description "Message if the chosen fastener is not in the database";
+	local producer, product, d_, ls_, name;
+
+	producer := fastener["fastenerProducer"];
+	product := fastener["fastenerProduct"];
+	name := cat(product, " (", producer, ")");
+	if not assigned(NODETimberFasteners:-serviceclass[producer, product]) then
+		return cat(name, " is not in the fastener database, choose another product")
+	end if;
+	d_ := convert(fastener["fastener_d"], 'unit_free');
+	if not assigned(NODETimberFasteners:-M_yRk[producer, product, d_]) then
+		return cat(name, " is not in the fastener database with diameter ", convert(d_, string), " mm, choose another size")
+	end if;
+	# thread length and strength are stored per length
+	ls_ := convert(fastener["fastener_ls"], 'unit_free');
+	if not assigned(NODETimberFasteners:-l1[producer, product, d_, ls_]) or not assigned(NODETimberFasteners:-f_uk[producer, product, d_, ls_]) then
+		return cat(name, " ", convert(d_, string), " mm is not in the fastener database with length ", convert(ls_, string), " mm, choose another size")
+	end if;
+	if assigned(fastener["washerProducer"]) and fastener["washerProducer"] <> "false" and
+	   not assigned(NODETimberFastenersWashers:-dext[d_, fastener["washerProducer"], fastener["washerProduct"]]) then
+		return cat("washer ", fastener["washerProduct"], " (", fastener["washerProducer"], ") is not in the database for diameter ", convert(d_, string), " mm, choose another washer")
+	end if;
+	return ""
+end proc:
+
+
 # InitFastenervalues: CORE. Makes sure WhateverYouNeed["calculatedvalues"]["fastenervalues"]
 # exists and holds the catalogue values. In the Maple window the GUI reader has
 # already done this, so it changes nothing there; headless (cmaple, Grasshopper)
@@ -170,7 +199,7 @@ end proc:
 # fastenervalues was silently lost headless (EC5-8 probe, 2026-12-13).
 InitFastenervalues := proc(WhateverYouNeed::table)
 	description "Create and fill fastenervalues if missing (CORE, headless-safe)";
-	local fastenervalues, fastener, k;
+	local fastenervalues, fastener, k, missing;
 	fastener := WhateverYouNeed["calculations"]["structure"]["fastener"];
 	if not type(fastener, table) then
 		Alert("InitFastenervalues: no fastener definition (structure[\"fastener\"])", WhateverYouNeed["warnings"], 5);
@@ -182,6 +211,11 @@ InitFastenervalues := proc(WhateverYouNeed::table)
 			return NULL
 		end if
 	end do;
+	missing := missingInDatabase(fastener);		# backlog #51
+	if missing <> "" then
+		Alert(missing, WhateverYouNeed["warnings"], 5);
+		return NULL
+	end if;
 	if not assigned(WhateverYouNeed["calculatedvalues"]["fastenervalues"]) then
 		WhateverYouNeed["calculatedvalues"]["fastenervalues"] := table()
 	end if;

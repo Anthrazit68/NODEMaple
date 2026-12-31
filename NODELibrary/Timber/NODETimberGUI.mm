@@ -702,6 +702,10 @@ NODETimberGUI := module()
             # create and fill fastenervalues from the catalogue if missing (headless runs);
             # in the Maple window only when missing, as ReadComponentsSpecific_fastener already did it
             InitFastenervalues(WhateverYouNeed);	# NODETimberLibrary, backlog #3
+            if MASTERALARM(warnings) = true then	# e.g. fastener not in the database, backlog #51
+                HighlightResults({"eta812_active", "eta832_active", "eta814_active", "eta833_active", "etamax_active"}, "deactivate");
+                return
+            end if;
             checkNailSettings(WhateverYouNeed);		# NODETimberLibrary, backlog #44
             checkWasher(WhateverYouNeed);			# backlog #40
             fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];	# the table may have been created just now
@@ -1283,6 +1287,9 @@ NODETimberGUI := module()
         # screw values from the catalogue if missing (headless runs), as Main_EC5_8 (backlog #26)
         if structure["opening"]["reinforcement"] = "interior" then
             InitFastenervalues(WhateverYouNeed);
+            if MASTERALARM(warnings) = true then	# e.g. fastener not in the database, backlog #51
+                return
+            end if;
             checkNailSettings(WhateverYouNeed);		# backlog #44
             checkWasher(WhateverYouNeed);			# backlog #40
             fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];
