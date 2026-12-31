@@ -699,7 +699,7 @@ calculate_F_axR := proc()
 			f_headk := fastenervalues["f_headk"]
 		end if;
 		if connection[cat("connection", n_head)] = "Timber" then
-			if screwWithWasher = "true" then		# for some 6mm screws there could be washer (just Rothoblaas HBS for the moment)
+			if screwWithWasher = "true" and assigned(fastenervalues["washer_N_axk"]) then		# for some 6mm screws there could be washer (just Rothoblaas HBS for the moment)
 				R_headk := washer_N_axk * k_rho[n_head];
 			else
 				R_headk := f_headk * dh^2 * k_rho[n_head];
@@ -772,7 +772,7 @@ calculate_F_axR := proc()
 				R_axk_n_head := 0
 			end if;
 			
-			if screwWithWasher = true then		# 6mm screws could be with washers (just Rothoblaas HBS for the moment)
+			if screwWithWasher = "true" and assigned(fastenervalues["washer_N_axk"]) then		# 6mm screws could be with washers (just Rothoblaas HBS for the moment)
 				R_headk := washer_N_axk * k_rho[n_head];
 			else
 				R_headk := f_headk * dh^2 * k_rho[n_head];		# 8.40b

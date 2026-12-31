@@ -15,7 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 NODEGuarded(proc()
-    local rawData, metadata, i, j, outputFile, outputFilename, rowKey,
+    local rawData, metadata, i, j, r, fm_nailForm, fm_nailSurface, outputFile, outputFilename, rowKey,
           fm_set, fm_d, prod, bet, fm_producers, producers_connectionstypes,
           fm_descr, fm_serviceclass, prod_con_dia, fm_l, fm_MyRk, fm_faxk, 
           fm_fheadk, fm_ftensk, fm_dh, fm_l1, fm_l2, fm_fuk, fm_Bmax, CheckRows;
@@ -49,10 +49,26 @@ NODEGuarded(proc()
         ["Highest service class", "number", true, 0.], ["d", "number", true, 0.], ["l", "number", true, 0.], ["dh", "number", true, 0.],
         ["My,Rk [Nm]", "number", true, 0.], ["faxk[N/mm^2]", "number", true, 0.], ["fhead,k[N/mm^2]", "number", true, 0.],
         ["ftens,k[kN]", "number", true, 0.], ["l1", "number", false, 0.], ["l3", "number", false, 0.],
-        ["f_uk", "number", false, 0.], ["Bmax", "number", false, 0.]]):
+        ["f_uk", "number", false, 0.], ["Bmax", "number", false, 0.],
+        ["Form", "text", false, ""], ["Surface", "text", false, ""]]):
 
     # Report rows with the same product, diameter and length, and several values where the library uses only one per diameter
     CheckRows(rawData);
+
+    # Form and surface of nails: needed for every nail, one value per product (backlog #44)
+    fm_nailForm := table();
+    fm_nailSurface := table();
+    for r in rawData do
+        if r[1] = "Nail" then
+            if not (member(r[17], {"round", "square / grooved"}) and member(r[18], {"smooth", "non smooth"})) then
+                error "%1, %2: Form must be round or square / grooved, Surface must be smooth or non smooth", r[2], r[3]
+            elif assigned(fm_nailForm[r[2], r[3]]) and (fm_nailForm[r[2], r[3]] <> r[17] or fm_nailSurface[r[2], r[3]] <> r[18]) then
+                error "%1, %2: Form and Surface must be the same for all sizes", r[2], r[3]
+            end if;
+            fm_nailForm[r[2], r[3]] := r[17];
+            fm_nailSurface[r[2], r[3]] := r[18];
+        end if;
+    end do;
 
     rawData := Matrix(rawData):
 
@@ -191,6 +207,9 @@ NODEGuarded(proc()
     FileTools[Text][WriteString](outputFile, sprintf("fm_l2 := %s:\n", NODESortedString(eval(fm_l2))));
     FileTools[Text][WriteString](outputFile, sprintf("fm_fuk := %s:\n", NODESortedString(eval(fm_fuk))));
     FileTools[Text][WriteString](outputFile, sprintf("fm_Bmax := %s:\n", NODESortedString(eval(fm_Bmax))));
+
+    FileTools[Text][WriteString](outputFile, sprintf("fm_nailForm := %s:\n", NODESortedString(eval(fm_nailForm))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_nailSurface := %s:\n", NODESortedString(eval(fm_nailSurface))));
 
     FileTools[Text][Close](outputFile);
 
