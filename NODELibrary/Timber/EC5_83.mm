@@ -497,7 +497,7 @@ calculate_t := proc()
 		# check if thread length is shorter than penetration depth (screws, and ring shank nails with known thread length, 8.3.2(2))
 		if structure["fastener"]["chosenFastener"] = "Screw" or (structure["fastener"]["chosenFastener"] = "Nail" and fastenervalues["l1"] > 0) then
 
-			if fastenervalues["l1"] < t_pen then
+			if fastenervalues["l1"] - l_tip < t_pen then		# t_pen is already reduced by the tip, compare with the thread without tip
 				t_pen := fastenervalues["l1"] - l_tip;
 				comments["threadlength"] := cat("t,pen limited by thread length (", round(t_pen), ")");
 			elif assigned(comments["threadlength"]) then
