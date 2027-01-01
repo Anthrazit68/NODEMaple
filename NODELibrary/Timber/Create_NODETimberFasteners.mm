@@ -15,7 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 NODEGuarded(proc()
-    local rawData, metadata, i, j, r, fm_nailForm, fm_nailSurface, outputFile, outputFilename, rowKey,
+    local rawData, metadata, i, j, r, v, fm_nailForm, fm_nailSurface, fm_ropeEffect, outputFile, outputFilename, rowKey,
           fm_set, fm_d, prod, bet, fm_producers, producers_connectionstypes,
           fm_descr, fm_serviceclass, prod_con_dia, fm_l, fm_MyRk, fm_faxk, 
           fm_fheadk, fm_ftensk, fm_dh, fm_l1, fm_l2, fm_fuk, fm_Bmax, CheckRows;
@@ -50,7 +50,7 @@ NODEGuarded(proc()
         ["My,Rk [Nm]", "number", true, 0.], ["faxk[N/mm^2]", "number", true, 0.], ["fhead,k[N/mm^2]", "number", true, 0.],
         ["ftens,k[kN]", "number", true, 0.], ["l1", "number", false, 0.], ["l3", "number", false, 0.],
         ["f_uk", "number", false, 0.], ["Bmax", "number", false, 0.],
-        ["Form", "text", false, ""], ["Surface", "text", false, ""]]):
+        ["Form", "text", false, ""], ["Surface", "text", false, ""], ["Rope effect", "text", false, ""]]):
 
     # Report rows with the same product, diameter and length, and several values where the library uses only one per diameter
     CheckRows(rawData);
@@ -68,6 +68,18 @@ NODEGuarded(proc()
             fm_nailForm[r[2], r[3]] := r[17];
             fm_nailSurface[r[2], r[3]] := r[18];
         end if;
+    end do;
+
+    # Rope effect: "unlimited" if the ETA of the product allows the full Fax,Rk/4 without the limit of EN 1995-1-1, 8.2.2(2) (backlog #42)
+    fm_ropeEffect := table();
+    for r in rawData do
+        v := `if`(r[19] = 0 or r[19] = 0., "", r[19]);		# an empty cell may be read as 0
+        if not member(v, {"", "unlimited"}) then
+            error "%1, %2: Rope effect must be empty or unlimited", r[2], r[3]
+        elif assigned(fm_ropeEffect[r[2], r[3]]) and fm_ropeEffect[r[2], r[3]] <> v then
+            error "%1, %2: Rope effect must be the same for all sizes", r[2], r[3]
+        end if;
+        fm_ropeEffect[r[2], r[3]] := v;
     end do;
 
     rawData := Matrix(rawData):
@@ -210,6 +222,7 @@ NODEGuarded(proc()
 
     FileTools[Text][WriteString](outputFile, sprintf("fm_nailForm := %s:\n", NODESortedString(eval(fm_nailForm))));
     FileTools[Text][WriteString](outputFile, sprintf("fm_nailSurface := %s:\n", NODESortedString(eval(fm_nailSurface))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_ropeEffect := %s:\n", NODESortedString(eval(fm_ropeEffect))));
 
     FileTools[Text][Close](outputFile);
 
