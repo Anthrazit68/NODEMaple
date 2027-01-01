@@ -20,10 +20,10 @@ NODETimberFastenersWashers := module()
 
     # Public API entry bounds exposed to external spreadsheets or calculation blocks
     export fasteners, producers, producer_products, detailinformation, dbolt, dint, dext, s, 
-           A_ef, N_axk, N_axk_area, screws, f_headk, producersFor, productsFor;
+           A_ef, N_axk, N_axk_area, screws, f_headk, source, producersFor, productsFor;
 
     # Encapsulated module-level configurations - zero global context pollution
-    local metadata, fm_dbolt, prod, bet, descr, fm_dint, fm_dext, fm_s, fm_screws, fm_fhead;
+    local metadata, fm_dbolt, prod, bet, descr, fm_dint, fm_dext, fm_s, fm_screws, fm_fhead, fm_source;
 
 # $include MUST sit at the absolute start of the file line (column 1) to build correctly
 $include "Timber/Data_NODETimberFastenersWashers.mm"
@@ -39,6 +39,7 @@ $include "Timber/Data_NODETimberFastenersWashers.mm"
     s                 := eval(fm_s);
     screws            := eval(fm_screws);     # screw products a washer fits, {} = washer for bolts
     f_headk           := eval(fm_fhead);
+    source            := eval(fm_source);     # text (backlog #53)
 
     # Eurocode 5 EN 1995-1-1: Clause 8.5.2(3) effective area checking procedure
     A_ef := proc(dia, prodName::string, typ::string)

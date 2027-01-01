@@ -36,7 +36,8 @@ end proc:
 # NODECollectSheets: naming rules of the source sheets:
 #   sheet  : <Type>_<name>, e.g. Screw_ESSVE; sheets without a listed type are ignored
 #   row 1  : headers. Columns are found by their header, the order is free.
-#            A header in parentheses, e.g. (def), and a column without a header are notes.
+#            A header in parentheses, e.g. (def), and a column without a header are notes,
+#            unless the import asks for them by name, e.g. (Source).
 #            Any other unknown header, a header used twice or a missing required one stops the build.
 #   Skip   : optional column; a row with any text there is not used
 #   Type   : optional column; must be the type of the sheet name
@@ -68,7 +69,7 @@ NODECollectSheets := proc(filename::string, types::list(string), columns::list, 
 			h := raw[1, j];
 			if isempty(h) or h = 0 or h = 0. then next end if;
 			h := StringTools:-Trim(convert(h, string));
-			if h[1] = "(" and h[-1] = ")" then next end if;
+			if h[1] = "(" and h[-1] = ")" and not member(h, names) then next end if;
 			if not member(h, [op(names), "Skip", "Type"]) then
 				error "%1, sheet %2: unknown header %3 (write a note column in parentheses)", filename, sheet, h
 			elif assigned(colno[h]) then

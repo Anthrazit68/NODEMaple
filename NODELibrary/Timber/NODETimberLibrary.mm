@@ -116,6 +116,7 @@ LookupFastenervalues := proc(fastener::table, fastenervalues::table)
 
 	fastenervalues["detailinformation"] := NODETimberFasteners:-detailinformation[fastener["fastenerProducer"], fastener["fastenerProduct"]][1];
 	fastenervalues["serviceclass"] := NODETimberFasteners:-serviceclass[fastener["fastenerProducer"], fastener["fastenerProduct"]][1];
+	fastenervalues["source"] := NODETimberFasteners:-source[fastener["fastenerProducer"], fastener["fastenerProduct"], d_, round(ls_)];	# backlog #53
 	fastenervalues["M_yRk"] := eval(NODETimberFasteners:-M_yRk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
 	fastenervalues["f_axk"] := eval(NODETimberFasteners:-f_axk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
 	fastenervalues["f_headk"] := eval(NODETimberFasteners:-f_headk[fastener["fastenerProducer"], fastener["fastenerProduct"], d_][1]);
@@ -127,6 +128,7 @@ LookupFastenervalues := proc(fastener::table, fastenervalues::table)
 
 	if assigned(fastener["washerProducer"]) and fastener["washerProducer"] <> "false" then
 		fastenervalues["washerInfo"] := NODETimberFastenersWashers:-detailinformation[d_, fastener["washerProducer"], fastener["washerProduct"]][1];
+		fastenervalues["washerSource"] := NODETimberFastenersWashers:-source[d_, fastener["washerProducer"], fastener["washerProduct"]];	# backlog #53
 		fastenervalues["washer_dint"] := eval(NODETimberFastenersWashers:-dint[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
 		fastenervalues["washer_dext"] := eval(NODETimberFastenersWashers:-dext[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
 		fastenervalues["washer_s"] := eval(NODETimberFastenersWashers:-s[d_, fastener["washerProducer"], fastener["washerProduct"]][1]);
@@ -160,6 +162,18 @@ LookupFastenervalues := proc(fastener::table, fastenervalues::table)
 			fastenervalues["ToothedPlatehc"] := NODETimberToothedPlateConnectors:-hc[fastener["ToothedPlatesides"], fastener["ToothedPlatetype"], round(convert(fastener["ToothedPlatedc"], 'unit_free'))][1];		# height of teeth;
 		end if;
 	end if;
+end proc:
+
+
+# withSource: add the source of the values to a text, if there is one (backlog #53)
+withSource := proc(txt, src)
+	description "Text with the source of the values";
+	local t;
+	t := `if`(type(txt, string), txt, "");		# an empty cell is stored as 0
+	if type(src, string) and src <> "" then
+		t := cat(t, `if`(t = "", "", ". "), "Source: ", src)
+	end if;
+	return t
 end proc:
 
 
@@ -277,6 +291,24 @@ checkWasher := proc(WhateverYouNeed::table)
 	elif fastener["chosenFastener"] = "Screw" and fastener["screwWithWasher"] = "true" and not member(fastener["fastenerProduct"], fits) then
 		Alert(cat("washer ", fastener["washerProduct"], " is not made for screw ", fastener["fastenerProduct"]), WhateverYouNeed["warnings"], -2)
 	end if;
+	return NULL
+end proc:
+
+
+# PRESENTATION: description, service class and source of the chosen fastener (backlog #53).
+# The source belongs to the size, so this runs again when the length is changed.
+# A text field TextArea_source is used for the source if the worksheet has one.
+ShowDetailinformation := proc(producer, product, d_, ls_)
+	description "Show description and source of the chosen fastener";
+	local txt, src;
+	txt := NODETimberFasteners:-detailinformation[producer, product][1];
+	txt := cat(`if`(type(txt, string), txt, ""), ", serviceclass ", convert(round(NODETimberFasteners:-serviceclass[producer, product][1]), string));
+	src := NODETimberFasteners:-source[producer, product, d_, round(ls_)];
+	if ComponentExists("TextArea_source") then
+		SetProperty("TextArea_source", 'value', `if`(type(src, string), src, ""));
+		src := ""
+	end if;
+	SetProperty("TextArea_detailinformation", 'value', withSource(txt, src));
 	return NULL
 end proc:
 
@@ -412,7 +444,7 @@ ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
 
 	# writeout looked-up values
 	if fastener["washerProducer"] <> "false" then
-		WriteValueToComponent("washerInfo", fastenervalues["washerInfo"], {"nocheck"});
+		WriteValueToComponent("washerInfo", withSource(fastenervalues["washerInfo"], fastenervalues["washerSource"]), {"nocheck"});
 		WriteValueToComponent("washer_dint", round2(fastenervalues["washer_dint"],1), {"nocheck"});
 		WriteValueToComponent("washer_dext", round2(fastenervalues["washer_dext"],1), {"nocheck"});
 		WriteValueToComponent("washer_s", round2(fastenervalues["washer_s"],1), {"nocheck"});
@@ -609,12 +641,6 @@ SetComboFasteners := proc(n::integer)
 	assign('fastenerProduct', GetProperty("ComboBox_fastenerProduct", 'value'));
 	# changed product
 	if dummy = 3 then
-		dummy1 := NODETimberFasteners:-detailinformation[fastenerProducer, fastenerProduct][1];
-		if whattype(dummy1) = float then	# no text, probably empty field that has been converted to 0 in the list
-			dummy1 := ""
-		end if;
-		dummy1 := cat(dummy1, ", usable for serviceclass ", round(NODETimberFasteners:-serviceclass[fastenerProducer, fastenerProduct][1]));
-		SetProperty("TextArea_detailinformation", value, dummy1);
 		items := round~(convert~(NODETimberFasteners:-l[fastenerProducer, fastenerProduct, convert(d, 'unit_free')], 'unit_free'));
 		SetProperty("ComboBox_fastener_ls", 'itemList', items);
 		SetProperty("ComboBox_fastener_ls", 'selectedIndex', 0);
@@ -637,6 +663,7 @@ SetComboFasteners := proc(n::integer)
 		elif dummy = 41 then # ls chosen manually
 			assign('ls_', parse(GetProperty("TextArea_fastener_ls", 'value')));
 		end if;	
+		ShowDetailinformation(fastenerProducer, fastenerProduct, convert(d, 'unit_free'), ls_);
 
 		dummy := 55;
 
@@ -839,13 +866,6 @@ SetComboFastenersAfterXMLImport := proc(WhateverYouNeed::table)
 		Alert(cat("SetComboFastenersAfterXMLImport: fastenerProduct not found: ", fastenerProduct), warnings, 2)
 	end if;
 	
-	dummy1 := NODETimberFasteners:-detailinformation[fastenerProducer, fastenerProduct][1];
-	if whattype(dummy1) = float then	# no text, probably empty field that has been converted to 0 in the list
-		dummy1 := ""
-	end if;
-	dummy1 := cat(dummy1, ", serviceclass ", round(NODETimberFasteners:-serviceclass[fastenerProducer, fastenerProduct][1]));
-	SetProperty("TextArea_detailinformation", 'value',dummy1);
-	
 	# 5.) ls
 	SetProperty("ComboBox_fastener_ls", 'itemList', round~(convert~(NODETimberFasteners:-l[fastenerProducer, fastenerProduct, convert(d, 'unit_free')], 'unit_free')));
 
@@ -860,6 +880,7 @@ SetComboFastenersAfterXMLImport := proc(WhateverYouNeed::table)
 		Alert(cat("SetComboFastenersAfterXMLImport: fastener_ls not found: ", ls), warnings, 2)
 	end if;
 	SetProperty("TextArea_fastener_ls", 'value', ls_);
+	ShowDetailinformation(fastenerProducer, fastenerProduct, convert(d, 'unit_free'), ls_);		# backlog #53
 	
 	# 6.) dh
 	if GetProperty("ComboBox_fastener_dh", 'enabled') = "true" then		# not working for dowels

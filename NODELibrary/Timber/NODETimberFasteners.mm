@@ -21,14 +21,14 @@ NODETimberFasteners := module()
     # Exported API boundaries accessed directly by worksheet GUI or structural checks
     export fasteners, producers, producer_products, fasteners_producers, fasteners_products,
            detailinformation, serviceclass, d, l, fasteners_d, dh, l1, l2, M_yRk, f_axk, f_headk, f_tensk,
-           f_uk, b_max, nailForm, nailSurface, ropeEffect,
+           f_uk, b_max, nailForm, nailSurface, ropeEffect, source,
            # Query API (same call shapes as NODESteelMaterial / NODESteelProfiles)
            Property;
 
     # Module-level encapsulated tables and variables - zero global contamination
     local metadata, fm, fm_d, prod, bet, fm_producers, producers_connectionstypes,
           fm_descr, fm_serviceclass, prod_con_dia, fm_l, fm_MyRk, fm_faxk,
-          fm_fheadk, fm_ftensk, fm_dh, fm_l1, fm_l2, fm_fuk, fm_Bmax, fm_nailForm, fm_nailSurface, fm_ropeEffect;
+          fm_fheadk, fm_ftensk, fm_dh, fm_l1, fm_l2, fm_fuk, fm_Bmax, fm_nailForm, fm_nailSurface, fm_ropeEffect, fm_source;
 
 # $include MUST be placed at the absolute start of line column 1 to build correctly
 $include "Timber/Data_NODETimberFasteners.mm"
@@ -56,6 +56,7 @@ $include "Timber/Data_NODETimberFasteners.mm"
     nailForm            := eval(fm_nailForm);		# text, index producer, product
     nailSurface         := eval(fm_nailSurface);
     ropeEffect          := eval(fm_ropeEffect);	# "unlimited" or "", index producer, product
+    source              := eval(fm_source);		# text, index producer, product, d, l
 
     # -----------------------------------------------------------------------
     # Property : unified query interface, mirroring the material/profile API
@@ -83,7 +84,7 @@ $include "Timber/Data_NODETimberFasteners.mm"
     #   Property("metadata")  or  Property(<type>, "metadata")
     #       -> variable names (column 2 of the metadata table):
     #          fm, prod, bet, descr, serviceclass, d, l, dh, M_y_Rk,
-    #          f_ax_k, f_head_k, f_tens_k, l1, l3, f_uk, B_max
+    #          f_ax_k, f_head_k, f_tens_k, l1, l3, f_uk, B_max, source
     #   Property(<type>, <d>, <producer>, "members")
     #       -> "producer@product" list filtered by diameter and/or producer;
     #          pass "-" to leave d or producer unfiltered
@@ -99,7 +100,7 @@ $include "Timber/Data_NODETimberFasteners.mm"
     # Return conventions per variable (follows the metadata definition:
     # a record row is identified by producer, product, d and l, so every
     # field is a SCALAR; unit "1" columns are text, all else has units):
-    #   - TEXT columns (unit "1"): fm, prod, bet, descr, serviceclass
+    #   - TEXT columns (unit "1"): fm, prod, bet, descr, serviceclass, source
     #     (serviceclass is a classification 1/2/3: whole floats like 2.0
     #      are printed as "2")
     #   - QUANTITY columns: d, l, dh, M_y_Rk, f_ax_k, f_head_k, f_tens_k,
@@ -332,6 +333,9 @@ $include "Timber/Data_NODETimberFasteners.mm"
                 return fm_fuk[producer, product, dfree, ls_r][1];
             elif pname = "B_max" then
                 return fm_Bmax[producer, product, dfree, ls_r][1];
+            elif pname = "source" then
+                # Source of the values AT the selected length, text
+                return fm_source[producer, product, dfree, ls_r];
             elif pname = "lengths" then
                 # Helper query for the Lengths component (NOT part of the
                 # metadata record): all available lengths, WITH units;
