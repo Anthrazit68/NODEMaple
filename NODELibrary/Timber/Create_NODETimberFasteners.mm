@@ -15,7 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 NODEGuarded(proc()
-    local rawData, metadata, i, j, r, v, fm_nailForm, fm_nailSurface, fm_ropeEffect, outputFile, outputFilename, rowKey,
+    local rawData, metadata, i, j, r, v, fm_nailForm, fm_nailSurface, fm_ropeEffect, fm_source, outputFile, outputFilename, rowKey,
           fm_set, fm_d, prod, bet, fm_producers, producers_connectionstypes,
           fm_descr, fm_serviceclass, prod_con_dia, fm_l, fm_MyRk, fm_faxk, 
           fm_fheadk, fm_ftensk, fm_dh, fm_l1, fm_l2, fm_fuk, fm_Bmax, CheckRows;
@@ -50,7 +50,7 @@ NODEGuarded(proc()
         ["My,Rk [Nm]", "number", true, 0.], ["faxk[N/mm^2]", "number", true, 0.], ["fhead,k[N/mm^2]", "number", true, 0.],
         ["ftens,k[kN]", "number", true, 0.], ["l1", "number", false, 0.], ["l3", "number", false, 0.],
         ["f_uk", "number", false, 0.], ["Bmax", "number", false, 0.],
-        ["Form", "text", false, ""], ["Surface", "text", false, ""], ["Rope effect", "text", false, ""]]):
+        ["Form", "text", false, ""], ["Surface", "text", false, ""], ["Rope effect", "text", false, ""], ["(Source)", "text", false, ""]]):
 
     # Report rows with the same product, diameter and length, and several values where the library uses only one per diameter
     CheckRows(rawData);
@@ -102,6 +102,7 @@ NODEGuarded(proc()
         ,[N, "l3", (mm), "Threaded length from head"] # Map column N matching 'l3' in Excel sheet
         ,[O, "f_uk", (N/mm^2), "Ultimate tensile strength of wire (f,uk)"]
         ,[P, "B_max", (mm), "Maximum thickness (B max)"]
+        ,[T, "source", 1, "Source of the values, e.g. ETA or declaration of performance (backlog #53)"]
     ]:
 
     # 3. Initialize database tables and sets
@@ -124,6 +125,7 @@ NODEGuarded(proc()
     fm_l2 := table(); # Kept variable name for backwards compatibility
     fm_fuk := table();
     fm_Bmax := table();
+    fm_source := table();
 
     # 4. Process the data matrix and build relation mappings
     for i from 1 to numelems(rawData[..,1]) do
@@ -192,6 +194,9 @@ NODEGuarded(proc()
             if not assigned(fm_Bmax[rowKey]) then fm_Bmax[rowKey] := {}; end if;
             fm_Bmax[rowKey] := fm_Bmax[rowKey] union {`if`(rawData[i,16]<>NULL, rawData[i,16]*Unit('mm'), 0*Unit('mm'))};
 
+            # text, one source per size
+            if not assigned(fm_source[rowKey]) then fm_source[rowKey] := `if`(type(rawData[i,20], string), StringTools:-Trim(rawData[i,20]), ""); end if;
+
         end if;
     end do:
 
@@ -223,6 +228,7 @@ NODEGuarded(proc()
     FileTools[Text][WriteString](outputFile, sprintf("fm_nailForm := %s:\n", NODESortedString(eval(fm_nailForm))));
     FileTools[Text][WriteString](outputFile, sprintf("fm_nailSurface := %s:\n", NODESortedString(eval(fm_nailSurface))));
     FileTools[Text][WriteString](outputFile, sprintf("fm_ropeEffect := %s:\n", NODESortedString(eval(fm_ropeEffect))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_source := %s:\n", NODESortedString(eval(fm_source))));
 
     FileTools[Text][Close](outputFile);
 

@@ -16,14 +16,14 @@
 
 NODEGuarded(proc()
     local rawData, metadata, i, outputFile, outputFilename, rowKey,
-          fm_dbolt, prod, bet, descr, fm_dint, fm_dext, fm_s, fm_screws, fm_fhead, screws;
+          fm_dbolt, prod, bet, descr, fm_dint, fm_dext, fm_s, fm_screws, fm_fhead, fm_source, screws;
     uses ExcelTools, ListTools, NODEFunctions;
 
     # 1. Collect the rows of all sheets Washer_<producer> (naming rules: Tools/NODECollectSheets.mm, backlog #38)
     rawData := NODECollectSheets("Data/TimberFasteners.xlsx", ["Washer"], [
         ["Producer", "text", true, ""], ["Product", "text", true, ""], ["Detailinformation", "text", true, ""],
         ["rod", "number", true, 0.], ["d int", "number", true, 0.], ["d ext", "number", true, 0.], ["s", "number", true, 0.],
-        ["Screws", "text", false, ""], ["fhead,k", "number", false, 0.]]):
+        ["Screws", "text", false, ""], ["fhead,k", "number", false, 0.], ["(Source)", "text", false, ""]]):
     rawData := Matrix(rawData)[.., 2..-1]:      # without the sheet type
 
     # 2. Metadata describing columns, units, and engineering dimensions
@@ -49,6 +49,7 @@ NODEGuarded(proc()
     fm_s := table();
     fm_screws := table();
     fm_fhead := table();
+    fm_source := table();
 
     # 4. Map matrix and populate relational indices via single scan pass
     for i from 1 to numelems(rawData[..,1]) do
@@ -92,6 +93,7 @@ NODEGuarded(proc()
             end if;
             fm_screws[rowKey] := screws;
             fm_fhead[rowKey] := rawData[i,9] * Unit('N/mm^2');
+            fm_source[rowKey] := `if`(type(rawData[i,10], string), StringTools:-Trim(rawData[i,10]), "");
 
         end if;
     end do:
@@ -111,6 +113,7 @@ NODEGuarded(proc()
 
     FileTools[Text][WriteString](outputFile, sprintf("fm_screws := %s:\n", NODESortedString(eval(fm_screws))));
     FileTools[Text][WriteString](outputFile, sprintf("fm_fhead := %s:\n", NODESortedString(eval(fm_fhead))));
+    FileTools[Text][WriteString](outputFile, sprintf("fm_source := %s:\n", NODESortedString(eval(fm_source))));
 
     FileTools[Text][Close](outputFile);
 
