@@ -21,7 +21,7 @@ calculate_F_vR := proc(alpha::table)
 
 	local f_hk, t_eff, t_steel, d, F_axRk, M_yRk, shearplanes, F_vRk, F_vRd, beta, dummy, F_vRkmin, alpha_rope, gamma_M, k_mod, structure,
 	materialdataAll, sectiondataAll, comments, fastenervalues, warnings, connectionInsideLayers, i, F_vRkfin, f, bout1, connection, OutsideLayerDifferent,
-	calculatedFastener;
+	calculatedFastener, rope_effect;
 
 	# local variables
 	warnings := WhateverYouNeed["warnings"];
@@ -45,6 +45,8 @@ calculate_F_vR := proc(alpha::table)
 	connectionInsideLayers := connection["connectionInsideLayers"];
 		
 	alpha_rope := calculate_alpha_rope();
+	# 8.2.2(2), infinity: no limit according to the ETA of the product (backlog #42)
+	rope_effect := F_vRk_Johansen -> `if`(alpha_rope = infinity, F_axRk / 4, min(F_vRk_Johansen * alpha_rope, F_axRk / 4));
 
 	f_hk := table();
 	F_vRkmin := table();		# stores groups of combinable shear failure modes
@@ -85,18 +87,18 @@ calculate_F_vR := proc(alpha::table)
 
 			dummy := f_hk["1"] * t_eff["1o"] * d / (1 + beta) * (sqrt(beta + 2 * beta^2 * (1 + t_eff["2"] / t_eff["1o"] + 
 					(t_eff["2"] / t_eff["1o"])^2) + beta^3 * (t_eff["2"] / t_eff["1o"])^2) - beta * (1 + t_eff["2"] / t_eff["1o"]));
-			F_vRk["c"] := eval(dummy + min(dummy * alpha_rope, F_axRk / 4));
+			F_vRk["c"] := eval(dummy + rope_effect(dummy));
 
 			dummy := 1.05 * f_hk["1"] * t_eff["1o"] * d / (2 + beta) * (sqrt(2 * beta * (1 + beta) + 4 * beta * 
 					(2 + beta) * M_yRk / (f_hk["1"] * d * t_eff["1o"]^2)) - beta);
-			F_vRk["d"] := eval(dummy + min(dummy * alpha_rope, F_axRk / 4));
+			F_vRk["d"] := eval(dummy + rope_effect(dummy));
 
 			dummy := 1.05 * f_hk["1"] * t_eff["2"] * d / (1 + 2 * beta) * (sqrt(2 * beta^2 * (1 + beta) + 4 * beta *
 					(1 + 2 * beta) * M_yRk / (f_hk["1"] * d * t_eff["2"]^2)) - beta);
-			F_vRk["e"] := eval(dummy + min(dummy * alpha_rope, F_axRk / 4));
+			F_vRk["e"] := eval(dummy + rope_effect(dummy));
 
 			dummy := 1.15 * sqrt(2 * beta / (1 + beta)) * sqrt(2 * M_yRk * f_hk["1"] * d);
-			F_vRk["f"] := eval(dummy + min(dummy * alpha_rope, F_axRk / 4));
+			F_vRk["f"] := eval(dummy + rope_effect(dummy));
 
 			F_vRkmin["1ta"] := min(F_vRk["a"], F_vRk["b"]);							# fig. 8.2, 1 shearplane, timber - timber, steel straight
 			F_vRkmin["1tb"] := min(F_vRk["c"], F_vRk["d"], F_vRk["e"], F_vRk["f"]);	# fig. 8.2, 1 shearplane, timber - timber, steel bent
@@ -117,10 +119,10 @@ calculate_F_vR := proc(alpha::table)
 
 			dummy := 1.05 * f_hk["1"] * t_eff["1"] * d / (2 + beta) * (sqrt(2 * beta * (1 + beta) + 4 * beta * (2 + beta) * M_yRk /
 					(f_hk["1"] * d * t_eff["1"]^2)) - beta);
-			F_vRk["j"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+			F_vRk["j"] := evalf(dummy + rope_effect(dummy));
 
 			dummy := 1.15 * sqrt(2 * beta / (1 + beta)) * sqrt(2 * M_yRk * f_hk["1"] * d);
-			F_vRk["k"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+			F_vRk["k"] := evalf(dummy + rope_effect(dummy));
 
 			F_vRkmin["2ta"] := shearplanes * min(F_vRk["g"], F_vRk["h"]);	# fig. 8.2, 2 shearplane, timber - timber, steel straight
 			F_vRkmin["2tb"] := shearplanes * min(F_vRk["j"], F_vRk["k"]);	# fig. 8.2, 2 shearplane, timber - timber, steel bent
@@ -228,25 +230,25 @@ calculate_F_vR := proc(alpha::table)
 				F_vRk["a"] := evalf(0.4 * f_hk["1"] * t_eff["1o"] * d);
 
 				dummy := 1.15 * sqrt(2 * M_yRk * f_hk["1"] * d);
-				F_vRk["b"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+				F_vRk["b"] := evalf(dummy + rope_effect(dummy));
 
 				F_vRk["c"] := evalf(f_hk["1"] * t_eff["1o"] * d);
 
 				dummy := f_hk["1"] * t_eff["1o"] * d * (sqrt(2 + 4 * M_yRk / (f_hk["1"] * d * t_eff["1o"]^2)) - 1);
-				F_vRk["d"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+				F_vRk["d"] := evalf(dummy + rope_effect(dummy));
 
 				dummy := 2.3 * sqrt(M_yRk * f_hk["1"] * d);
-				F_vRk["e"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+				F_vRk["e"] := evalf(dummy + rope_effect(dummy));
 
 			elif shearplanes = 2 then # 2 shearplanes, timber outside, steel inside
 
 				F_vRk["f"] := evalf(f_hk["1"] * t_eff["1"] * d);
 
 				dummy := evalf(f_hk["1"] * t_eff["1"] * d * (sqrt(2 + 4 * M_yRk / (f_hk["1"] * d * t_eff["1"]^2)) - 1));
-				F_vRk["g"] := eval(dummy + min(dummy * alpha_rope, F_axRk / 4));
+				F_vRk["g"] := eval(dummy + rope_effect(dummy));
 
 				dummy := evalf(2.3 * sqrt(M_yRk * f_hk["1"] * d));
-				F_vRk["h"] := eval(dummy + min(dummy * alpha_rope, F_axRk / 4));
+				F_vRk["h"] := eval(dummy + rope_effect(dummy));
 
 			else
 
@@ -265,12 +267,12 @@ calculate_F_vR := proc(alpha::table)
 			F_vRk["j"] := evalf(0.5 * f_hk["1"] * t_eff["1"] * d);
 
 			dummy := 1.15 * sqrt(2 * M_yRk * f_hk["1"] * d);
-			F_vRk["k"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+			F_vRk["k"] := evalf(dummy + rope_effect(dummy));
 
 			F_vRk["l"] := evalf(0.5 * f_hk["1"] * t_eff["1"] * d);
 
 			dummy := 2.3 * sqrt(M_yRk * f_hk["1"] * d);
-			F_vRk["m"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+			F_vRk["m"] := evalf(dummy + rope_effect(dummy));
 
 		end if;
 
@@ -283,27 +285,27 @@ calculate_F_vR := proc(alpha::table)
 				F_vRk["a"] := evalf(0.4 * f_hk["2"] * t_eff["2"] * d);
 
 				dummy := 1.15 * sqrt(2 * M_yRk * f_hk["2"] * d);
-				F_vRk["b"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+				F_vRk["b"] := evalf(dummy + rope_effect(dummy));
 
 				F_vRk["c"] := evalf(f_hk["2"] * t_eff["2"] * d);
 
 				dummy := f_hk["2"] * t_eff["2"] * d * (sqrt(2 + 4 * M_yRk / (f_hk["2"] * d * t_eff["2"]^2)) - 1);
-				F_vRk["d"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+				F_vRk["d"] := evalf(dummy + rope_effect(dummy));
 
 				dummy := 2.3 * sqrt(M_yRk * f_hk["2"] * d);
-				F_vRk["e"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+				F_vRk["e"] := evalf(dummy + rope_effect(dummy));
 
 			elif calculatedFastener = "Bolt" and shearplanes = 2 then
 				
 				F_vRk["j"] := evalf(0.5 * f_hk["2"] * t_eff["2"] * d);
 
 				dummy := 1.15 * sqrt(2 * M_yRk * f_hk["2"] * d);
-				F_vRk["k"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+				F_vRk["k"] := evalf(dummy + rope_effect(dummy));
 
 				F_vRk["l"] := evalf(0.5 * f_hk["2"] * t_eff["2"] * d);
 
 				dummy := 2.3 * sqrt(M_yRk * f_hk["2"] * d);
-				F_vRk["m"] := evalf(dummy + min(dummy * alpha_rope, F_axRk / 4));
+				F_vRk["m"] := evalf(dummy + rope_effect(dummy));
 
 			else
 
@@ -553,6 +555,47 @@ calculate_F_vR := proc(alpha::table)
 end proc:
 
 
+# checkRopeEffect: CORE (backlog #42). Returns
+#   ""          the limit of EN 1995-1-1, 8.2.2(2) applies
+#   "unlimited" the ETA of the screw allows the full Fax,Rk/4, and its conditions are met
+#   other text  the ETA allows it, but the timber is too thin: the limit of EN 1995-1-1 applies
+# Conditions: ETA-12/0373 (2025-12-29), A.6.2.1 and table A6.15, minimum timber thickness for d <= 12 mm
+checkRopeEffect := proc(WhateverYouNeed::table)
+	description "Does the ETA of the screw allow the rope effect without limit";
+	local fastener, connection, d_, t_min, t_timber, part, b_;
+
+	fastener := WhateverYouNeed["calculations"]["structure"]["fastener"];
+	connection := WhateverYouNeed["calculations"]["structure"]["connection"];
+	if not type(fastener, table) or fastener["chosenFastener"] <> "Screw" or
+		NODETimberFasteners:-ropeEffect[fastener["fastenerProducer"], fastener["fastenerProduct"]] <> "unlimited" then
+		return ""
+	end if;
+
+	d_ := convert(fastener["fastener_d"], 'unit_free');
+	if d_ < 8 then t_min := 24 elif d_ = 8 then t_min := 30 elif d_ <= 10 then t_min := 40 elif d_ <= 12 then t_min := 80
+	else
+		return ""			# not covered by table A6.15
+	end if;
+
+	t_timber := infinity;
+	for part in ["1", "2"] do
+		if connection[cat("connection", part)] = "Timber" then
+			b_ := convert(convert(WhateverYouNeed["sectiondataAll"][part]["b"], 'units', 'mm'), 'unit_free');
+			t_timber := min(t_timber, b_);
+		end if;
+	end do;
+	if connection["connection1"] = "Timber" and assigned(connection["bout1"]) and connection["bout1"] <> "false" then
+		t_timber := min(t_timber, convert(convert(connection["bout1"], 'units', 'mm'), 'unit_free'))
+	end if;
+
+	if t_timber < t_min then
+		return cat("rope effect of ", fastener["fastenerProduct"], " limited according to EN 1995-1-1, 8.2.2(2): timber ",
+			convert(round2(t_timber, 1), string), " mm is thinner than ", convert(t_min, string), " mm required by the ETA")
+	end if;
+	return "unlimited"
+end proc:
+
+
 calculate_alpha_rope := proc()
 	description "Limit of the rope effect as part of the Johansen capacity, EN 1995-1-1, 8.2.2(2)";
 	local chosenFastener, alpha_rope, fastener;
@@ -561,7 +604,7 @@ calculate_alpha_rope := proc()
 	chosenFastener := fastener["chosenFastener"];
 	
 	if chosenFastener = "Screw" then
-		alpha_rope := 1
+		alpha_rope := `if`(checkRopeEffect(WhateverYouNeed) = "unlimited", infinity, 1)
 	elif chosenFastener = "Bolt" then
 		alpha_rope := 0.25
 	elif chosenFastener = "Dowel" then

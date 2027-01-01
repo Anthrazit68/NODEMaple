@@ -708,6 +708,9 @@ NODETimberGUI := module()
             end if;
             checkNailSettings(WhateverYouNeed);		# NODETimberLibrary, backlog #44
             checkWasher(WhateverYouNeed);			# backlog #40
+            if not member(checkRopeEffect(WhateverYouNeed), {"", "unlimited"}) then	# backlog #42
+                Alert(checkRopeEffect(WhateverYouNeed), warnings, -2)
+            end if;
             fastenervalues := WhateverYouNeed["calculatedvalues"]["fastenervalues"];	# the table may have been created just now
 
             checkServiceclass(WhateverYouNeed);	# Annex

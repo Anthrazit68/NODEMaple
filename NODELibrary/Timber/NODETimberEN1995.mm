@@ -25,7 +25,7 @@ NODETimberEN1995 := module()
 		   GetServiceclasses, GetLoaddurationclasses,  
 	       EC5_812, EC5_814, EC5_814_NA_DE, EC5_62net, EC5_832, EC5_833, AnnexA, calculateMinimumdistances, calculate_amin_max, calculateShearplanes, calculate_t_total, calculate_t, calculate_f_h0k,
 	       BoltandSteelCapacity, calculate_F_axR, washerCapacity, checkPredrilled, GetFastenervalues, calculate_n_ef, checkServiceclass, checkCLT, gamma_M, checkOpeningGeometry, calculate_BeamWithOpening, GetCalculatedFastener,
-	       ReadComponentsSpecific_fastener, ReadComponentsSpecific_connection, LookupFastenervalues, InitFastenervalues, missingInDatabase, checkNailSettings, checkWasher, SetComboFastenersAfterXMLImport, SetComboConnectionAfterXMLImport, SetVisibilityComboboxConnection, validateConnection, SetComboConnection, 
+	       ReadComponentsSpecific_fastener, ReadComponentsSpecific_connection, LookupFastenervalues, InitFastenervalues, missingInDatabase, checkNailSettings, checkWasher, checkRopeEffect, SetComboFastenersAfterXMLImport, SetComboConnectionAfterXMLImport, SetVisibilityComboboxConnection, validateConnection, SetComboConnection, 
 	       SetComboFasteners, SetVisibilityWasher, SetVisibilityShearConnector, SetVisibilityTimberCut, SetComboBoxSharpMetal, SetComboBoxSplitRing, SetComboBoxToothedPlateConnectors, SetVisibilityCutProfile,
 	       SetVisibilityOpening, SetLoadExcentricity, CheckLoadExcentricity, kmod;
 	       
