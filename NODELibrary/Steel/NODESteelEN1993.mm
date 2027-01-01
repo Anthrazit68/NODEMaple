@@ -186,7 +186,7 @@ NODESteelEN1993 := module()
 					if member("buckling_curve_S235-420", metadata) then		# det er RHS eller SHS profil
 						data := sprintf("%s(%a,%a)", sectioncode, section, "buckling_curve_S235-420");		# henter tverrsnittsdata
 						sectiondata[i] := eval(parse(data));
-					else	
+					elif not member(i, metadata) then	
 						sectiondata[i] := 0;
 					end if;
 				end if;
@@ -195,7 +195,7 @@ NODESteelEN1993 := module()
 					if member("buckling_curve_S460", metadata) then		# det er RHS eller SHS profil
 						data := sprintf("%s(%a,%a)", sectioncode, section, "buckling_curve_S460");		# henter tverrsnittsdata
 						sectiondata[i] := eval(parse(data));
-					else
+					elif not member(i, metadata) then
 						sectiondata[i] := 0
 					end if;
 				end if;

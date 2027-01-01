@@ -1217,7 +1217,7 @@ NODEXML := module()
 
 			xmlvalue := XMLElement("cross_section_properties");
 			Textfelt := ["A", "A_m", "U", "U_o", "U_i", "U_m", "m_k", "g_k", "alpha_1", "alpha_2", "alpha_3", "alpha_4", "d_L", "w_1", "w_2", "w_3", 
-			"I_y", "I_z", "I_p", "W_el_y", "W_el_z", "W_pl_y", "W_pl_z", "i_y", "i_z", "i_p", "S_y", "S_z", "alpha_pl_y", "alpha_pl_z", "I_t0", "I_t"];
+			"I_y", "I_z", "I_p", "W_el_y", "W_el_z", "W_pl_y", "W_pl_z", "i_y", "i_z", "i_p", "S_y", "S_z", "alpha_pl_y", "alpha_pl_z", "I_t_0", "I_t"];
 			for item in Textfelt do								# g�r gjennom variabler av aktuell section
 				if member(item, sectionvalues) then
 					xmlvalue := AddAttribute(xmlvalue, item, convert(section[item], string))
@@ -1235,7 +1235,7 @@ NODEXML := module()
 			xmlitem := AddChild(xmlitem, xmlvalue, 2);
 
 			xmlvalue := XMLElement("capacity");
-			Textfelt := ["N_pl_RK_S235", "V_pl_y_RK_S235", "V_pl_z_RK_S235", "M_el_y_Rk_S235", "M_el_z_Rk_S235", "M_pl_y_Rk_S235", "M_pl_z_Rk_S235"];	# liste over mulige sectionsparameter
+			Textfelt := ["N_pl_Rk_S235", "V_pl_y_Rk_S235", "V_pl_z_Rk_S235", "M_el_y_Rk_S235", "M_el_z_Rk_S235", "M_pl_y_Rk_S235", "M_pl_z_Rk_S235"];	# liste over mulige sectionsparameter
 			for item in Textfelt do								# g�r gjennom variabler av aktuell section
 				if member(item, sectionvalues) then
 					xmlvalue := AddAttribute(xmlvalue, item, convert(section[item], string))
