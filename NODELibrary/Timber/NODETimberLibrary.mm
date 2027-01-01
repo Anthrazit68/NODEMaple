@@ -296,14 +296,18 @@ end proc:
 
 
 # PRESENTATION: description, service class and source of the chosen fastener (backlog #53).
-# The source belongs to the size, so this runs again when the length is changed.
+# The source belongs to the size, so this runs again when the length is changed and at every calculation.
 # A text field TextArea_source is used for the source if the worksheet has one.
 ShowDetailinformation := proc(producer, product, d_, ls_)
 	description "Show description and source of the chosen fastener";
 	local txt, src;
-	txt := NODETimberFasteners:-detailinformation[producer, product][1];
-	txt := cat(`if`(type(txt, string), txt, ""), ", serviceclass ", convert(round(NODETimberFasteners:-serviceclass[producer, product][1]), string));
-	src := NODETimberFasteners:-source[producer, product, d_, round(ls_)];
+	txt := "";
+	src := "";
+	if assigned(NODETimberFasteners:-serviceclass[producer, product]) then		# otherwise empty, missingInDatabase gives the message
+		txt := NODETimberFasteners:-detailinformation[producer, product][1];
+		txt := cat(`if`(type(txt, string), txt, ""), ", serviceclass ", convert(round(NODETimberFasteners:-serviceclass[producer, product][1]), string));
+		src := NODETimberFasteners:-source[producer, product, d_, round(ls_)]
+	end if;
 	if ComponentExists("TextArea_source") then
 		SetProperty("TextArea_source", 'value', `if`(type(src, string), src, ""));
 		src := ""
@@ -443,6 +447,8 @@ ReadComponentsSpecific_fastener := proc(fastener::table, fastenervalues::table)
 	LookupFastenervalues(fastener, fastenervalues);
 
 	# writeout looked-up values
+	# at every calculation, not only when the fastener is changed: opening a worksheet or an import must not leave an old text (backlog #53)
+	ShowDetailinformation(fastener["fastenerProducer"], fastener["fastenerProduct"], convert(fastener["fastener_d"], 'unit_free'), convert(fastener["fastener_ls"], 'unit_free'));
 	if fastener["washerProducer"] <> "false" then
 		WriteValueToComponent("washerInfo", withSource(fastenervalues["washerInfo"], fastenervalues["washerSource"]), {"nocheck"});
 		WriteValueToComponent("washer_dint", round2(fastenervalues["washer_dint"],1), {"nocheck"});
