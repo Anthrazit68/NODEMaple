@@ -38,7 +38,8 @@ Outputs:
   products      : washer products for diameter and producer
   details       : one line per washer for diameter and producer:
                   d / producer / product: description, d_int, d_ext, s [mm],
-                  N_ax,k [kN]
+                  N_ax,k [kN], source of the values (ETA, standard or
+                  data sheet) if the database has one
   debug         : row count and the raw Maple output
 """
 
@@ -95,7 +96,8 @@ def run_maple_script(script, maple_version=None, timeout=60):
 
 
 # One line per washer:
-#   W|d|producer|product|description|d_int|d_ext|s|N_axk   (mm, kN, no units)
+#   W|d|producer|product|description|d_int|d_ext|s|N_axk|source   (mm, kN, no units)
+# source (backlog #53): empty with a NODEMaple library that does not have it yet
 QUERY = "\n".join([
     "kernelopts(printbytes=false):",
     "interface(prettyprint=0):",
@@ -104,9 +106,11 @@ QUERY = "\n".join([
     "W := NODETimberFastenersWashers:",
     "for k in [indices(W:-detailinformation)] do",
     "  try n := uf(W:-N_axk(k[1], k[2], k[3])); catch: n := \"?\"; end try;",
-    '  printf("W|%a|%s|%s|%s|%a|%a|%a|%a\\n", uf(k[1]), k[2], k[3],',
+    "  try src := W:-source[op(k)]; catch: src := \"\"; end try;",
+    "  if not type(src, string) then src := \"\" end if;",
+    '  printf("W|%a|%s|%s|%s|%a|%a|%a|%a|%s\\n", uf(k[1]), k[2], k[3],',
     "         one(W:-detailinformation[op(k)]), uf(one(W:-dint[op(k)])),",
-    "         uf(one(W:-dext[op(k)])), uf(one(W:-s[op(k)])), n);",
+    "         uf(one(W:-dext[op(k)])), uf(one(W:-s[op(k)])), n, src);",
     "end do:",
     "quit:", ""])
 
@@ -126,11 +130,12 @@ def parse_washers(raw):
     """Maple output -> list of washer dicts."""
     rows = []
     for line in raw.splitlines():
-        p = line.strip().split("|")
-        if p[0] == "W" and len(p) == 9:
+        p = line.strip().split("|", 9)
+        if p[0] == "W" and len(p) == 10:
             rows.append({"d": _num(p[1]), "producer": p[2], "product": p[3],
                          "description": p[4], "dint": _num(p[5]), "dext": _num(p[6]),
-                         "s": _num(p[7]), "N_axk": _num(p[8])})
+                         "s": _num(p[7]), "N_axk": _num(p[8]),
+                         "source": p[9].strip()})
     return rows
 
 
@@ -146,10 +151,11 @@ def TimberWasherDefinitions(rows, diameter=None, producer=None):
     sel = [r for r in sel if prod is None or r["producer"] == prod]
     products = sorted(set(r["product"] for r in sel))
     sel.sort(key=lambda r: (r["d"], r["producer"], r["product"]))
-    details = ["d %s / %s / %s: %s, d_int %s, d_ext %s, s %s mm, N_ax,k %s kN"
+    details = ["d %s / %s / %s: %s, d_int %s, d_ext %s, s %s mm, N_ax,k %s kN%s"
                % (_fmt(r["d"]), r["producer"], r["product"], r["description"],
                   _fmt(r["dint"]), _fmt(r["dext"]), _fmt(r["s"]),
-                  ("%.2f" % r["N_axk"]) if isinstance(r["N_axk"], float) else r["N_axk"])
+                  ("%.2f" % r["N_axk"]) if isinstance(r["N_axk"], float) else r["N_axk"],
+                  (". Source: " + r["source"]) if r["source"] else "")
                for r in sel]
     return diameters, producers, products, details
 
